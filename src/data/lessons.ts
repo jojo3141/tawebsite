@@ -71,6 +71,12 @@ export const lessonsAD: Lesson[] = [
     title: "Shortest Paths",
     description: "Shortest Paths in DAGs, Bellman-Ford, negative cycle detection",
     pdf: "/lessons/AuD_HS26/week-10.pdf",
+  },
+  {
+    week: 11,
+    title: "Dijkstra & MST",
+    description: "Dijkstra, Trees, MST properties, Graph Layering",
+    pdf: "/lessons/AuD_HS26/week-11.pdf",
   }
 ];
 

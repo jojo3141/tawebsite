@@ -274,7 +274,7 @@ export const PSEUDOCODE_DIJKSTRA = [
   { line: 2, text: "d[v] ← ∞; visited[v] ← false", indent: 2 },
   { line: 3, text: "d[s] ← 0; visited[s] ← true", indent: 0 },
   { line: 4, text: "Q ← Ø", indent: 0 },
-  { line: 5, text: "INSERT(s, 0, Q)", indent: 0 },
+  { line: 5, text: "ENQUEUE(s, 0, Q)", indent: 0 },
   { line: 6, text: "while Q ≠ Ø do", indent: 0 },
   { line: 7, text: "u ← EXTRACT-MIN(Q)", indent: 2 },
   { line: 8, text: "for each (u, v) ∈ E do", indent: 2 },
