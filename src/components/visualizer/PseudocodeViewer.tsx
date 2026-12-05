@@ -1,11 +1,14 @@
 
 import React, { useEffect, useRef } from 'react';
 import { 
-    PSEUDOCODE_DIJKSTRA, PSEUDOCODE_DIJKSTRA_UNDIRECTED, 
+    PSEUDOCODE_DIJKSTRA, PSEUDOCODE_DIJKSTRA_UNDIRECTED,
+    PSEUDOCODE_DIJKSTRA_HIGH_LEVEL, PSEUDOCODE_DIJKSTRA_HIGH_LEVEL_UNDIRECTED, DijkstraMode,
     PSEUDOCODE_BFS, PSEUDOCODE_BFS_UNDIRECTED,
     PSEUDOCODE_DFS, PSEUDOCODE_DFS_UNDIRECTED, PSEUDOCODE_DFS_TOPO, DFSMode,
     PSEUDOCODE_BELLMAN_FORD, PSEUDOCODE_BELLMAN_FORD_UNDIRECTED,
-    PSEUDOCODE_PRIM, PSEUDOCODE_KRUSKAL, PSEUDOCODE_BORUVKA, PSEUDOCODE_TARJAN, PSEUDOCODE_EULER, PSEUDOCODE_EULER_AD,
+    PSEUDOCODE_PRIM, PSEUDOCODE_PRIM_DETAILED, PSEUDOCODE_PRIM_DETAILED_EDGE, PrimMode, PrimPQType,
+    PSEUDOCODE_KRUSKAL, PSEUDOCODE_KRUSKAL_TREES, PSEUDOCODE_KRUSKAL_ARRAY_LISTS, KruskalMode, KruskalUFType,
+    PSEUDOCODE_TARJAN, PSEUDOCODE_EULER, PSEUDOCODE_EULER_AD,
     PSEUDOCODE_GREEDY_MATCHING, PSEUDOCODE_HOPCROFT_KARP,
     PSEUDOCODE_GREEDY_COLORING, PSEUDOCODE_SMALLEST_LAST_COLORING, PSEUDOCODE_FORD_FULKERSON, PSEUDOCODE_LONG_PATH, PSEUDOCODE_HAMILTON_PATH, PSEUDOCODE_MIN_EDGE_CUT, PSEUDOCODE_SMALLEST_ENCLOSING_DISK, PSEUDOCODE_JARVIS_WRAP, PSEUDOCODE_LOCAL_REPAIR, PSEUDOCODE_FINDING_DUPLICATES_HASH, PSEUDOCODE_BLOOM_FILTER, PSEUDOCODE_FINDING_DUPLICATES_FLOYD, PSEUDOCODE_METRIC_TSP, PSEUDOCODE_METRIC_TSP_15,
     AlgorithmType 
@@ -38,6 +41,11 @@ interface PseudocodeViewerProps {
   isDirected?: boolean;
   dpApproach?: DPApproach;
   dfsMode?: DFSMode;
+  dijkstraMode?: DijkstraMode;
+  primMode?: PrimMode;
+  primPQType?: PrimPQType;
+  kruskalMode?: KruskalMode;
+  kruskalUFType?: KruskalUFType;
 }
 
 const ALGORITHM_RUNTIMES: Record<string, string> = {
@@ -48,7 +56,6 @@ const ALGORITHM_RUNTIMES: Record<string, string> = {
     [AlgorithmType.BELLMAN_FORD]: "\\mathcal{O}(n \\cdot m)",
     [AlgorithmType.PRIM]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.KRUSKAL]: "\\mathcal{O}(m \\log m)",
-    [AlgorithmType.BORUVKA]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.TARJAN]: "\\mathcal{O}(m)",
     [AlgorithmType.EULER]: "\\mathcal{O}(m)",
     [AlgorithmType.EULER_AD]: "\\mathcal{O}(m)",
@@ -88,7 +95,7 @@ const ALGORITHM_RUNTIMES: Record<string, string> = {
     [DPAlgorithmType.LAS]: "\\mathcal{O}(n^2)",
 };
 
-const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorithm, isDirected = true, dpApproach = 'BOTTOM_UP', dfsMode = 'TIMESTAMPS' }) => {
+const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorithm, isDirected = true, dpApproach = 'BOTTOM_UP', dfsMode = 'TIMESTAMPS', dijkstraMode = 'DETAILED', primMode = 'HIGH_LEVEL', primPQType = 'VERTEX', kruskalMode = 'HIGH_LEVEL', kruskalUFType = 'TREES' }) => {
   const { theme } = useAlgorithmsTheme();
   const isLight = theme === 'light';
 
@@ -117,7 +124,7 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
     }
     // Deep compare or simple length check for array dependency might be needed, 
     // but usually reference change is enough if new array created key-step
-  }, [activeLine, algorithm, dpApproach]);
+  }, [activeLine, algorithm, dpApproach, dfsMode, dijkstraMode, primMode, primPQType, kruskalMode, kruskalUFType]);
 
   let lines: { line: number, text: string, indent: number }[] = [];
   
@@ -125,16 +132,24 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
   if (Object.values(AlgorithmType).includes(algorithm as AlgorithmType)) {
       const graphAlgo = algorithm as AlgorithmType;
       if (graphAlgo === AlgorithmType.DIJKSTRA) {
-          lines = isDirected ? PSEUDOCODE_DIJKSTRA : PSEUDOCODE_DIJKSTRA_UNDIRECTED;
+          lines = dijkstraMode === 'HIGH_LEVEL'
+            ? (isDirected ? PSEUDOCODE_DIJKSTRA_HIGH_LEVEL : PSEUDOCODE_DIJKSTRA_HIGH_LEVEL_UNDIRECTED)
+            : (isDirected ? PSEUDOCODE_DIJKSTRA : PSEUDOCODE_DIJKSTRA_UNDIRECTED);
       } else if (graphAlgo === AlgorithmType.BFS) {
           lines = isDirected ? PSEUDOCODE_BFS : PSEUDOCODE_BFS_UNDIRECTED;
       } else if (graphAlgo === AlgorithmType.DFS) {
           lines = dfsMode === 'TOPOLOGICAL_SORT' ? PSEUDOCODE_DFS_TOPO : (isDirected ? PSEUDOCODE_DFS : PSEUDOCODE_DFS_UNDIRECTED);
       } else if (graphAlgo === AlgorithmType.BELLMAN_FORD) {
           lines = isDirected ? PSEUDOCODE_BELLMAN_FORD : PSEUDOCODE_BELLMAN_FORD_UNDIRECTED;
-      } else if (graphAlgo === AlgorithmType.PRIM) lines = PSEUDOCODE_PRIM;
-      else if (graphAlgo === AlgorithmType.KRUSKAL) lines = PSEUDOCODE_KRUSKAL;
-      else if (graphAlgo === AlgorithmType.BORUVKA) lines = PSEUDOCODE_BORUVKA;
+      } else if (graphAlgo === AlgorithmType.PRIM) {
+          lines = primMode === 'DETAILED'
+            ? (primPQType === 'EDGE' ? PSEUDOCODE_PRIM_DETAILED_EDGE : PSEUDOCODE_PRIM_DETAILED)
+            : PSEUDOCODE_PRIM;
+      } else if (graphAlgo === AlgorithmType.KRUSKAL) {
+          lines = kruskalMode === 'DETAILED'
+            ? (kruskalUFType === 'ARRAY_LISTS' ? PSEUDOCODE_KRUSKAL_ARRAY_LISTS : PSEUDOCODE_KRUSKAL_TREES)
+            : PSEUDOCODE_KRUSKAL;
+      }
       else if (graphAlgo === AlgorithmType.TARJAN) lines = PSEUDOCODE_TARJAN;
       else if (graphAlgo === AlgorithmType.EULER) lines = PSEUDOCODE_EULER;
       else if (graphAlgo === AlgorithmType.EULER_AD) lines = PSEUDOCODE_EULER_AD;
@@ -253,6 +268,24 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
                   ? item.text.split(/(u₀|vorne)/g).map((part, i) => {
                       if (part === 'u₀') return <React.Fragment key={i}>u<sub className="text-[0.75em] leading-none">0</sub></React.Fragment>;
                       if (part === 'vorne') return <em key={i} className="italic">vorne</em>;
+                      return part;
+                    })
+                  : (algorithm === AlgorithmType.DIJKSTRA && dijkstraMode === 'HIGH_LEVEL')
+                  ? item.text.split(/(v\*)/g).map((part, i) => {
+                      if (part === 'v*') return <React.Fragment key={i}>v<sup className="text-[0.75em] leading-none">*</sup></React.Fragment>;
+                      return part;
+                    })
+                  : algorithm === AlgorithmType.KRUSKAL
+                  ? item.text.split(/(e₁|e₂|eₘ|eᵢ|r₁|r₂|S₁|S₂|Sₖ|vₖ)/g).map((part, i) => {
+                      const subMap: Record<string, [string, string]> = {
+                        'e₁': ['e', '1'], 'e₂': ['e', '2'], 'eₘ': ['e', 'm'], 'eᵢ': ['e', 'i'],
+                        'r₁': ['r', '1'], 'r₂': ['r', '2'],
+                        'S₁': ['S', '1'], 'S₂': ['S', '2'], 'Sₖ': ['S', 'k'], 'vₖ': ['v', 'k'],
+                      };
+                      if (subMap[part]) {
+                        const [base, sub] = subMap[part];
+                        return <React.Fragment key={i}>{base}<sub className="text-[0.75em] leading-none">{sub}</sub></React.Fragment>;
+                      }
                       return part;
                     })
                   : algorithm === AlgorithmType.BELLMAN_FORD

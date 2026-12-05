@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import VisualizerHeader from './VisualizerHeader';
-import { BSTManager, MaxHeapManager, TwoThreeManager, TreeNode, layoutTree, TreeStep, getTreeBounds } from '@/utils/treeUtils';
+import { BSTManager, MaxHeapManager, MinHeapManager, TwoThreeManager, TreeNode, layoutTree, TreeStep, getTreeBounds } from '@/utils/treeUtils';
 import { RotateCcw, Search, Plus, Trash2 } from 'lucide-react';
 import { useAlgorithmsTheme } from '@/context/AlgorithmsThemeContext';
 
@@ -26,12 +26,14 @@ const TreeMode: React.FC<TreeModeProps> = ({ onBack }) => {
   // Logic Managers (persisted)
   const bstManager = useRef(new BSTManager());
   const heapManager = useRef(new MaxHeapManager());
+  const minHeapManager = useRef(new MinHeapManager());
   const twoThreeManager = useRef(new TwoThreeManager());
   
   const getManager = () => {
       switch(algorithm) {
           case 'BINARY SEARCH TREE': return bstManager.current;
           case 'MAX_HEAP': return heapManager.current;
+          case 'MIN_HEAP': return minHeapManager.current;
           case '2-3_TREE': return twoThreeManager.current;
           default: return bstManager.current;
       }
@@ -95,11 +97,21 @@ const TreeMode: React.FC<TreeModeProps> = ({ onBack }) => {
       setCurrentStepIndex(0);
       setIsPlaying(true);
   };
+
+  const handleExtractMin = () => {
+      if (algorithm !== 'MIN_HEAP') return;
+      const mgr = minHeapManager.current;
+      const newSteps = mgr.extractMin();
+      setSteps(newSteps);
+      setCurrentStepIndex(0);
+      setIsPlaying(true);
+  };
   
   const handleReset = useCallback(() => {
       // Reset manager state
       if (algorithm === 'BINARY SEARCH TREE') bstManager.current = new BSTManager();
       if (algorithm === 'MAX_HEAP') heapManager.current = new MaxHeapManager();
+      if (algorithm === 'MIN_HEAP') minHeapManager.current = new MinHeapManager();
       if (algorithm === '2-3_TREE') twoThreeManager.current = new TwoThreeManager();
       
       // setTreeRoot(null);
@@ -277,7 +289,7 @@ const TreeMode: React.FC<TreeModeProps> = ({ onBack }) => {
       <VisualizerHeader 
         mode="TREES" 
         setMode={() => {}} 
-        algorithms={['BINARY SEARCH TREE', 'MAX_HEAP', '2-3_TREE']}
+        algorithms={['BINARY SEARCH TREE', 'MAX_HEAP', 'MIN_HEAP', '2-3_TREE']}
         currentAlgorithm={algorithm}
         setAlgorithm={setAlgorithm}
         onBack={onBack}
@@ -347,6 +359,13 @@ const TreeMode: React.FC<TreeModeProps> = ({ onBack }) => {
                              >
                                 <Trash2 size={16} /> Extract Max
                              </button>
+                         ) : algorithm === 'MIN_HEAP' ? (
+                             <button 
+                                onClick={handleExtractMin}
+                                className="col-span-2 flex items-center justify-center gap-2 py-2.5 bg-red-600 hover:bg-red-500 rounded-lg text-white text-sm font-medium transition-colors"
+                             >
+                                <Trash2 size={16} /> Extract Min
+                             </button>
                          ) : (
                              <>
                                  <button 
@@ -389,6 +408,12 @@ const TreeMode: React.FC<TreeModeProps> = ({ onBack }) => {
                                     <>
                                         <li><strong>Shape Property:</strong> A complete binary tree (all levels filled except possibly the last, which is filled left-to-right).</li>
                                         <li><strong>Heap Property:</strong> For every node <em className="font-serif">v</em> (other than root), <em className="font-serif">v.key &le; v.parent.key</em>.</li>
+                                    </>
+                                )}
+                                {algorithm === 'MIN_HEAP' && (
+                                    <>
+                                        <li><strong>Shape Property:</strong> A complete binary tree (all levels filled except possibly the last, which is filled left-to-right).</li>
+                                        <li><strong>Heap Property:</strong> For every node <em className="font-serif">v</em> (other than root), <em className="font-serif">v.key &ge; v.parent.key</em>.</li>
                                     </>
                                 )}
                                 {algorithm === '2-3_TREE' && (

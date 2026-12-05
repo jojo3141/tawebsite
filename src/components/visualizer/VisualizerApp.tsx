@@ -19,7 +19,6 @@ const AD_GRAPH_ALGORITHMS = [
   AlgorithmType.BELLMAN_FORD,
   AlgorithmType.PRIM,
   AlgorithmType.KRUSKAL,
-  AlgorithmType.BORUVKA,
 ];
 
 const VisualizerApp: React.FC = () => {

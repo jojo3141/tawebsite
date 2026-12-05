@@ -28,7 +28,6 @@ export enum AlgorithmType {
   BELLMAN_FORD = 'BELLMAN_FORD',
   PRIM = 'PRIM',
   KRUSKAL = 'KRUSKAL',
-  BORUVKA = 'BORUVKA',
   TARJAN = 'TARJAN',
   EULER = 'EULER',
   EULER_AD = 'EULER_AD',
@@ -60,6 +59,8 @@ export enum EdgeType {
 export interface PriorityQueueItem {
   nodeId: string;
   distance: number;
+  label?: string;
+  edge?: { source: string; target: string };
 }
 
 export interface AlgorithmStep {
@@ -87,12 +88,16 @@ export interface AlgorithmStep {
   // Prim Specific
   mstEdges: { source: string, target: string }[]; // Set F
 
-  // Boruvka Specific
-  // Stores the edge selected by a specific component (root)
-  boruvkaMinEdges?: { root: string, edge: { source: string, target: string, weight: number } }[];
-
   // Kruskal Specific
-  unionFindMembers?: Record<string, string[]>; // members[rep[v]]
+  unionFindMembers?: Record<string, string[]>; // Lists L[S_k] (Array & Lists) or members
+  unionFindSizes?: Record<string, number>; // Tree sizes size[r] (Trees)
+  unionFindArrayS?: Record<string, string>; // Array S[x] -> "S1", "S2", ... (Array & Lists)
+  unionFindHighlight?: {
+    nodes?: string[];
+    sets?: string[];
+    pendingUnion?: { from: string; to: string };
+    type: 'find' | 'compare' | 'update' | 'union' | 'same' | 'different';
+  };
 
   // Euler Specific
   eulerTour?: string[]; // The main tour W
@@ -269,6 +274,28 @@ export const PSEUDOCODE_HAMILTON_PATH = [
   { line: 7, text: "else return false", indent: 0 },
 ];
 
+export type DijkstraMode = 'HIGH_LEVEL' | 'DETAILED';
+
+export const PSEUDOCODE_DIJKSTRA_HIGH_LEVEL = [
+  { line: 1, text: "d[s] ← 0;  d[v] ← ∞ für alle v ∈ V \\ {s}", indent: 0 },
+  { line: 2, text: "S ← ∅", indent: 0 },
+  { line: 3, text: "while S ≠ V do", indent: 0 },
+  { line: 4, text: "wähle v* ∈ V \\ S mit d[v*] minimal", indent: 2 },
+  { line: 5, text: "S ← S ∪ {v*}", indent: 2 },
+  { line: 6, text: "for alle Kanten (v*, v) ∈ E mit v ∉ S do", indent: 2 },
+  { line: 7, text: "d[v] ← min { d[v], d[v*] + c(v*, v) }", indent: 4 },
+];
+
+export const PSEUDOCODE_DIJKSTRA_HIGH_LEVEL_UNDIRECTED = [
+  { line: 1, text: "d[s] ← 0;  d[v] ← ∞ für alle v ∈ V \\ {s}", indent: 0 },
+  { line: 2, text: "S ← ∅", indent: 0 },
+  { line: 3, text: "while S ≠ V do", indent: 0 },
+  { line: 4, text: "wähle v* ∈ V \\ S mit d[v*] minimal", indent: 2 },
+  { line: 5, text: "S ← S ∪ {v*}", indent: 2 },
+  { line: 6, text: "for alle Kanten {v*, v} ∈ E mit v ∉ S do", indent: 2 },
+  { line: 7, text: "d[v] ← min { d[v], d[v*] + c({v*, v}) }", indent: 4 },
+];
+
 export const PSEUDOCODE_DIJKSTRA = [
   { line: 1, text: "for each v ∈ V\\{s} do", indent: 0 },
   { line: 2, text: "d[v] ← ∞; visited[v] ← false", indent: 2 },
@@ -390,6 +417,9 @@ export const PSEUDOCODE_BELLMAN_FORD = [
 
 export const PSEUDOCODE_BELLMAN_FORD_UNDIRECTED = PSEUDOCODE_BELLMAN_FORD;
 
+export type PrimMode = 'HIGH_LEVEL' | 'DETAILED';
+export type PrimPQType = 'VERTEX' | 'EDGE';
+
 export const PSEUDOCODE_PRIM = [
   { line: 1, text: "F ← Ø", indent: 0 },
   { line: 2, text: "S ← {s}", indent: 0 },
@@ -399,39 +429,99 @@ export const PSEUDOCODE_PRIM = [
   { line: 6, text: "S ← S ∪ {v}", indent: 2 },
 ];
 
-export const PSEUDOCODE_KRUSKAL = [
-  { line: 1, text: "Kruskal(G = (V, E)):", indent: 0 },
-  { line: 2, text: "F ← Ø", indent: 2 },
-  { line: 3, text: "MAKE(V)", indent: 2 },
-  { line: 4, text: "for (u, v) ∈ E sorted by weight ascending do", indent: 2 },
-  { line: 5, text: "if not SAME(u, v) then", indent: 4 },
-  { line: 6, text: "F ← F ∪ {(u, v)}", indent: 6 },
-  { line: 7, text: "UNION(u, v)", indent: 6 },
-  { line: 8, text: "return F", indent: 2 },
-  { line: 9, text: "", indent: 0 },
-  { line: 10, text: "Make(V):", indent: 0 },
-  { line: 11, text: "for v ∈ V do", indent: 2 },
-  { line: 12, text: "rep[v] ← v", indent: 4 },
-  { line: 13, text: "members[rep[v]] ← {v}", indent: 4 },
-  { line: 14, text: "", indent: 0 },
-  { line: 15, text: "Same(u, v):", indent: 0 },
-  { line: 16, text: "return (rep[u] == rep[v])", indent: 2 },
-  { line: 17, text: "", indent: 0 },
-  { line: 18, text: "Union(u, v):", indent: 0 },
-  { line: 19, text: "if |members[rep[u]]| > |members[rep[v]]| then", indent: 2 },
-  { line: 20, text: "Swap u, v", indent: 4 },
-  { line: 21, text: "for x in members[rep[u]] do", indent: 2 },
-  { line: 22, text: "rep[x] ← rep[v]", indent: 4 },
-  { line: 23, text: "members[rep[v]] ← members[rep[v]] ∪ {x}", indent: 4 },
+export const PSEUDOCODE_PRIM_DETAILED = [
+  { line: 1, text: "for each v ∈ V\\{s} do", indent: 0 },
+  { line: 2, text: "d[v] ← ∞; visited[v] ← false", indent: 2 },
+  { line: 3, text: "d[s] ← 0; visited[s] ← true", indent: 0 },
+  { line: 4, text: "Q ← Ø", indent: 0 },
+  { line: 5, text: "ENQUEUE(s, 0, Q)", indent: 0 },
+  { line: 6, text: "while Q ≠ Ø do", indent: 0 },
+  { line: 7, text: "u ← EXTRACT-MIN(Q)", indent: 2 },
+  { line: 8, text: "for each {u, v} ∈ E do", indent: 2 },
+  { line: 9, text: "if visited[v] = false then", indent: 4 },
+  { line: 10, text: "d[v] ← w({u, v})", indent: 6 },
+  { line: 11, text: "visited[v] ← true", indent: 6 },
+  { line: 12, text: "ENQUEUE(v, d[v], Q)", indent: 6 },
+  { line: 13, text: "else if v ∈ Q and w({u, v}) < d[v] then", indent: 4 },
+  { line: 14, text: "d[v] ← w({u, v})", indent: 6 },
+  { line: 15, text: "DECREASE-KEY(v, d[v], Q)", indent: 6 },
 ];
 
-export const PSEUDOCODE_BORUVKA = [
-  { line: 1, text: "F ← Ø", indent: 0 },
-  { line: 2, text: "while F is not a spanning tree do", indent: 0 },
-  { line: 3, text: "(S1,...,Sk) ← connected components of F", indent: 2 },
-  { line: 4, text: "for i = 1 to k do", indent: 2 },
-  { line: 5, text: "ei ← min edge leaving Si", indent: 4 },
-  { line: 6, text: "F ← F ∪ {e1,...,ek}", indent: 2 },
+export const PSEUDOCODE_PRIM_DETAILED_EDGE = [
+  { line: 1, text: "for each v ∈ V\\{s} do", indent: 0 },
+  { line: 2, text: "visited[v] ← false", indent: 2 },
+  { line: 3, text: "visited[s] ← true; F ← Ø", indent: 0 },
+  { line: 4, text: "Q ← Ø", indent: 0 },
+  { line: 5, text: "for each {s, v} ∈ E do", indent: 0 },
+  { line: 6, text: "ENQUEUE({s, v}, w({s, v}), Q)", indent: 2 },
+  { line: 7, text: "while Q ≠ Ø do", indent: 0 },
+  { line: 8, text: "{u, v} ← EXTRACT-MIN(Q)", indent: 2 },
+  { line: 9, text: "if visited[v] = false then", indent: 4 },
+  { line: 10, text: "F ← F ∪ {{u, v}}", indent: 6 },
+  { line: 11, text: "visited[v] ← true", indent: 6 },
+  { line: 12, text: "for each {v, x} ∈ E do", indent: 6 },
+  { line: 13, text: "if visited[x] = false then", indent: 8 },
+  { line: 14, text: "ENQUEUE({v, x}, w({v, x}), Q)", indent: 10 },
+];
+
+export type KruskalMode = 'HIGH_LEVEL' | 'DETAILED';
+export type KruskalUFType = 'TREES' | 'ARRAY_LISTS';
+
+export const PSEUDOCODE_KRUSKAL = [
+  { line: 1, text: "sortiere die Kanten aufsteigend nach Gewicht: w(e₁) < w(e₂) < ⋯ < w(eₘ)", indent: 0 },
+  { line: 2, text: "F ← ∅", indent: 0 },
+  { line: 3, text: "for i ← 1, ..., m do", indent: 0 },
+  { line: 4, text: "sei eᵢ = {u, v}", indent: 2 },
+  { line: 5, text: "if u und v liegen in verschiedenen ZHK von (V, F) then", indent: 2 },
+  { line: 6, text: "F ← F ∪ {eᵢ}", indent: 4 },
+  { line: 7, text: "return F", indent: 0 },
+];
+
+export const PSEUDOCODE_KRUSKAL_TREES = [
+  { line: 1, text: "sortiere die Kanten aufsteigend nach Gewicht: w(e₁) ≤ ⋯ ≤ w(eₘ)", indent: 0 },
+  { line: 2, text: "F ← ∅;  INIT(V)", indent: 0 },
+  { line: 3, text: "for i ← 1, ..., m do", indent: 0 },
+  { line: 4, text: "sei eᵢ = {u, v}", indent: 2 },
+  { line: 5, text: "r₁ ← FIND(u);  r₂ ← FIND(v)", indent: 2 },
+  { line: 6, text: "if r₁ ≠ r₂ then", indent: 2 },
+  { line: 7, text: "F ← F ∪ {eᵢ}", indent: 4 },
+  { line: 8, text: "UNION(r₁, r₂)", indent: 4 },
+  { line: 9, text: "return F", indent: 0 },
+  { line: 10, text: "", indent: 0 },
+  { line: 11, text: "INIT(V):", indent: 0 },
+  { line: 12, text: "for v ∈ V do  parent[v] ← v;  size[v] ← 1", indent: 2 },
+  { line: 13, text: "", indent: 0 },
+  { line: 14, text: "FIND(x):", indent: 0 },
+  { line: 15, text: "while parent[x] ≠ x do  x ← parent[x]", indent: 2 },
+  { line: 16, text: "return x", indent: 2 },
+  { line: 17, text: "", indent: 0 },
+  { line: 18, text: "UNION(r₁, r₂):", indent: 0 },
+  { line: 19, text: "if size[r₁] > size[r₂] then  swap r₁, r₂", indent: 2 },
+  { line: 20, text: "parent[r₁] ← r₂", indent: 2 },
+  { line: 21, text: "size[r₂] ← size[r₂] + size[r₁]", indent: 2 },
+];
+
+export const PSEUDOCODE_KRUSKAL_ARRAY_LISTS = [
+  { line: 1, text: "sortiere die Kanten aufsteigend nach Gewicht: w(e₁) ≤ ⋯ ≤ w(eₘ)", indent: 0 },
+  { line: 2, text: "F ← ∅;  INIT(V)", indent: 0 },
+  { line: 3, text: "for i ← 1, ..., m do", indent: 0 },
+  { line: 4, text: "sei eᵢ = {u, v}", indent: 2 },
+  { line: 5, text: "S₁ ← FIND(u);  S₂ ← FIND(v)", indent: 2 },
+  { line: 6, text: "if S₁ ≠ S₂ then", indent: 2 },
+  { line: 7, text: "F ← F ∪ {eᵢ}", indent: 4 },
+  { line: 8, text: "UNION(S₁, S₂)", indent: 4 },
+  { line: 9, text: "return F", indent: 0 },
+  { line: 10, text: "", indent: 0 },
+  { line: 11, text: "INIT(V):", indent: 0 },
+  { line: 12, text: "for k ← 1, ..., n do  S[vₖ] ← Sₖ;  L[Sₖ] ← [vₖ]", indent: 2 },
+  { line: 13, text: "", indent: 0 },
+  { line: 14, text: "FIND(x):", indent: 0 },
+  { line: 15, text: "return S[x]", indent: 2 },
+  { line: 16, text: "", indent: 0 },
+  { line: 17, text: "UNION(S₁, S₂):", indent: 0 },
+  { line: 18, text: "if |L[S₁]| > |L[S₂]| then  swap S₁, S₂", indent: 2 },
+  { line: 19, text: "for each x ∈ L[S₁] do  S[x] ← S₂", indent: 2 },
+  { line: 20, text: "hänge Liste L[S₁] an das Ende von L[S₂]", indent: 2 },
 ];
 
 export const PSEUDOCODE_TARJAN = [

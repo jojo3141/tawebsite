@@ -149,7 +149,7 @@ export const generateRandomGraph = (
       [weights[i], weights[j]] = [weights[j], weights[i]];
     }
 
-    // If negative weights requested (for Boruvka), flip the sign of the first 3 weights
+    // If negative weights requested, flip the sign of the first 3 weights
     if (hasNegativeWeights && count >= 3) {
       // Since weights are shuffled, we can just flip the first 3 to get 3 random negative weights
       weights[0] *= -1;
@@ -232,7 +232,6 @@ export const calculateDijkstraSteps = (graph: Graph, startNodeId: string): Algor
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [],
-      boruvkaMinEdges: [],
       // Deep copy in exact binary min-heap order (do not sort!)
       queue: queue.map(i => ({ ...i })),
       stack: [], // Not used
@@ -487,6 +486,200 @@ export const calculateDijkstraSteps = (graph: Graph, startNodeId: string): Algor
   return steps;
 };
 
+// --- DIJKSTRA HIGH-LEVEL SOLVER ---
+export const calculateDijkstraHighLevelSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
+
+  const distances: Record<string, number> = {};
+  const parents: Record<string, string | null> = {};
+  const queue: PriorityQueueItem[] = []; // Maintained silently as a binary min-heap for the PQ panel
+  const processedSet: string[] = [];
+
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    heapHighlights?: AlgorithmStep['heapHighlights']
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description: desc,
+      distances: { ...distances },
+      parents: { ...parents },
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [],
+      queue: queue.map(i => ({ ...i })),
+      stack: [],
+      processedSet: [...processedSet],
+      currentNodeId: u,
+      currentNeighborId: v,
+      activeEdge: edge,
+      heapHighlights: heapHighlights ? { nodeIds: [...heapHighlights.nodeIds], type: heapHighlights.type } : undefined
+    });
+  };
+
+  // Silent binary min-heap operations (no intermediate animation steps)
+  const silentBubbleUp = (startIdx: number) => {
+    let idx = startIdx;
+    while (idx > 0) {
+      const parentIdx = Math.floor((idx - 1) / 2);
+      if (queue[idx].distance < queue[parentIdx].distance) {
+        const tmp = queue[idx];
+        queue[idx] = queue[parentIdx];
+        queue[parentIdx] = tmp;
+        idx = parentIdx;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const silentSiftDown = (startIdx: number) => {
+    let idx = startIdx;
+    while (true) {
+      const leftIdx = 2 * idx + 1;
+      const rightIdx = 2 * idx + 2;
+      if (leftIdx >= queue.length) break;
+
+      let smallestIdx = leftIdx;
+      if (rightIdx < queue.length && queue[rightIdx].distance < queue[leftIdx].distance) {
+        smallestIdx = rightIdx;
+      }
+
+      if (queue[smallestIdx].distance < queue[idx].distance) {
+        const tmp = queue[idx];
+        queue[idx] = queue[smallestIdx];
+        queue[smallestIdx] = tmp;
+        idx = smallestIdx;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const heapUpsert = (nodeId: string, distance: number) => {
+    const existingIdx = queue.findIndex(item => item.nodeId === nodeId);
+    if (existingIdx >= 0) {
+      queue[existingIdx].distance = distance;
+      silentBubbleUp(existingIdx);
+    } else {
+      queue.push({ nodeId, distance });
+      silentBubbleUp(queue.length - 1);
+    }
+  };
+
+  const heapExtractMin = () => {
+    if (queue.length === 0) return null;
+    const minItem = queue[0];
+    if (queue.length === 1) {
+      queue.pop();
+    } else {
+      queue[0] = queue.pop()!;
+      silentSiftDown(0);
+    }
+    return minItem;
+  };
+
+  // Line 1: d[s] ← 0; d[v] ← ∞ für alle v ∈ V \ {s}
+  graph.nodes.forEach(n => {
+    distances[n.id] = n.id === startNodeId ? 0 : Infinity;
+    parents[n.id] = null;
+  });
+  heapUpsert(startNodeId, 0);
+  pushStep(1, `Initialize d[${startNodeId}] ← 0 and d[v] ← ∞ for all v ∈ V \\ {${startNodeId}}`, startNodeId);
+
+  // Line 2: S ← ∅
+  pushStep(2, "Initialize S ← ∅");
+
+  const sortedNodeIds = [...graph.nodes].map(n => n.id).sort((a, b) => a.localeCompare(b));
+
+  // Line 3: while S ≠ V do
+  while (processedSet.length < graph.nodes.length) {
+    pushStep(3, `Check S ≠ V (${processedSet.length}/${graph.nodes.length} nodes finalized)`);
+
+    // Line 4: wähle v* ∈ V \ S mit d[v*] minimal
+    let vStarId: string;
+    let fromHeap = false;
+    if (queue.length > 0) {
+      vStarId = queue[0].nodeId;
+      fromHeap = true;
+    } else {
+      vStarId = sortedNodeIds.find(id => !processedSet.includes(id))!;
+    }
+
+    const vStarDist = distances[vStarId];
+    const vStarDistStr = vStarDist === Infinity ? '∞' : `${vStarDist}`;
+    pushStep(
+      4,
+      `Choose v* = ${vStarId} ∈ V \\ S with minimal d[${vStarId}] = ${vStarDistStr}`,
+      vStarId,
+      null,
+      null,
+      fromHeap ? { nodeIds: [vStarId], type: 'extract' } : undefined
+    );
+
+    // Line 5: S ← S ∪ {v*}
+    if (fromHeap) {
+      heapExtractMin();
+    }
+    processedSet.push(vStarId);
+    pushStep(5, `Add ${vStarId} to S: S ← S ∪ {${vStarId}}`, vStarId);
+
+    // Line 6: for alle Kanten (v*, v) ∈ E mit v ∉ S do
+    const neighbors: { id: string, weight: number, edge: Edge }[] = [];
+    graph.edges.forEach(e => {
+      if (e.source === vStarId && !processedSet.includes(e.target)) {
+        neighbors.push({ id: e.target, weight: e.weight, edge: e });
+      } else if (graph.isDirected === false && e.target === vStarId && !processedSet.includes(e.source)) {
+        neighbors.push({ id: e.source, weight: e.weight, edge: e });
+      }
+    });
+    neighbors.sort((a, b) => a.id.localeCompare(b.id));
+
+    for (const { id: vId, weight, edge } of neighbors) {
+      const edgeLabel = graph.isDirected === false ? `{${vStarId}, ${vId}}` : `(${vStarId}, ${vId})`;
+      pushStep(6, `Inspect edge ${edgeLabel} with ${vId} ∉ S (cost: ${weight})`, vStarId, vId, edge);
+
+      // Line 7: d[v] ← min { d[v], d[v*] + c(v*, v) }
+      const oldDist = distances[vId];
+      const oldDistStr = oldDist === Infinity ? '∞' : `${oldDist}`;
+      const candidateDist = vStarDist + weight;
+
+      if (candidateDist < oldDist) {
+        distances[vId] = candidateDist;
+        parents[vId] = vStarId;
+        heapUpsert(vId, candidateDist);
+        pushStep(
+          7,
+          `Update d[${vId}] ← min { ${oldDistStr}, ${vStarDist} + ${weight} } = ${candidateDist}`,
+          vStarId,
+          vId,
+          edge,
+          { nodeIds: [vId], type: oldDist === Infinity ? 'insert' : 'update' }
+        );
+      } else {
+        const candExpr = vStarDist === Infinity ? '∞' : `${vStarDist} + ${weight}`;
+        pushStep(
+          7,
+          `Keep d[${vId}] = ${oldDistStr} (min { ${oldDistStr}, ${candExpr} } = ${oldDistStr})`,
+          vStarId,
+          vId,
+          edge
+        );
+      }
+    }
+  }
+
+  pushStep(3, "S = V. Algorithm Complete.");
+  return steps;
+};
+
 // --- BFS SOLVER ---
 export const calculateBFSSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
@@ -512,7 +705,6 @@ export const calculateBFSSteps = (graph: Graph, startNodeId: string): AlgorithmS
       finishTimes: { ...finishTimes },
       edgeClassifications: {},
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [...queue], // Snapshop
       stack: [],
       processedSet: [...visited],
@@ -616,7 +808,6 @@ export const calculateDFSSteps = (graph: Graph, startNodeId: string): AlgorithmS
       finishTimes: { ...finishTimes },
       edgeClassifications: classifications,
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [...stack],
       processedSet: [...visited],
@@ -822,7 +1013,6 @@ export const calculateDFSTopoSteps = (graph: Graph, startNodeId: string): Algori
       topologicalOrder: [...topologicalOrder],
       deletedNodes: [...deletedNodes],
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [...stack],
       processedSet: [...visited],
@@ -923,7 +1113,6 @@ export const calculateBellmanFordSteps = (graph: Graph, startNodeId: string): Al
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: [], // BF re-visits nodes, 'processed' isn't a strict set like Dijkstra
@@ -1006,7 +1195,6 @@ export const calculateBellmanFordSteps = (graph: Graph, startNodeId: string): Al
     finishTimes: {},
     edgeClassifications: {},
     mstEdges: [],
-    boruvkaMinEdges: [],
     queue: [],
     stack: [],
     processedSet: finalizedNodes, // This triggers the green highlight
@@ -1018,20 +1206,30 @@ export const calculateBellmanFordSteps = (graph: Graph, startNodeId: string): Al
   return steps;
 }
 
-// --- PRIM SOLVER ---
+// --- PRIM SOLVER (HIGH-LEVEL) ---
 export const calculatePrimSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
   const mstEdges: { source: string, target: string }[] = []; // Set F
-  const S: string[] = [startNodeId]; // Set S
-  const distances: Record<string, number> = {}; // Only for visual feedback on table (min weight to S)
-  const parents: Record<string, string | null> = {}; // For table consistency
+  const S: string[] = []; // Set S
+  const distances: Record<string, number> = {}; // Min edge weight to S
+  const parents: Record<string, string | null> = {};
+  const bestEdgeToS: Record<string, { u: string, weight: number, edge: Edge }> = {};
+  const queue: PriorityQueueItem[] = []; // Maintained silently as a binary min-heap for the PQ panel
 
-  // Init distances to infinity for visual consistency
-  graph.nodes.forEach(n => distances[n.id] = Infinity);
-  distances[startNodeId] = 0;
+  graph.nodes.forEach(n => {
+    distances[n.id] = Infinity;
+    parents[n.id] = null;
+  });
 
   let stepCounter = 0;
-  const pushStep = (line: number, desc: string, u: string | null = null, v: string | null = null, edge: { source: string, target: string } | null = null) => {
+  const pushStep = (
+    line: number,
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    heapHighlights?: AlgorithmStep['heapHighlights']
+  ) => {
     steps.push({
       stepId: stepCounter++,
       lineNumber: line,
@@ -1042,82 +1240,743 @@ export const calculatePrimSteps = (graph: Graph, startNodeId: string): Algorithm
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [...mstEdges],
-      boruvkaMinEdges: [],
-      queue: [],
+      queue: queue.map(i => ({ ...i })),
       stack: [],
       processedSet: [...S],
       currentNodeId: u,
       currentNeighborId: v,
-      activeEdge: edge
+      activeEdge: edge,
+      heapHighlights: heapHighlights ? { nodeIds: [...heapHighlights.nodeIds], type: heapHighlights.type } : undefined
     });
   };
 
+  // Silent binary min-heap helpers (deterministic tie-breaking by nodeId)
+  const isHigherPriority = (a: PriorityQueueItem, b: PriorityQueueItem) => {
+    if (a.distance !== b.distance) return a.distance < b.distance;
+    return a.nodeId.localeCompare(b.nodeId) < 0;
+  };
+
+  const silentBubbleUp = (startIdx: number) => {
+    let idx = startIdx;
+    while (idx > 0) {
+      const parentIdx = Math.floor((idx - 1) / 2);
+      if (isHigherPriority(queue[idx], queue[parentIdx])) {
+        const tmp = queue[idx];
+        queue[idx] = queue[parentIdx];
+        queue[parentIdx] = tmp;
+        idx = parentIdx;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const silentSiftDown = (startIdx: number) => {
+    let idx = startIdx;
+    while (true) {
+      const leftIdx = 2 * idx + 1;
+      const rightIdx = 2 * idx + 2;
+      if (leftIdx >= queue.length) break;
+
+      let smallestIdx = leftIdx;
+      if (rightIdx < queue.length && isHigherPriority(queue[rightIdx], queue[leftIdx])) {
+        smallestIdx = rightIdx;
+      }
+
+      if (isHigherPriority(queue[smallestIdx], queue[idx])) {
+        const tmp = queue[idx];
+        queue[idx] = queue[smallestIdx];
+        queue[smallestIdx] = tmp;
+        idx = smallestIdx;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const heapUpsert = (nodeId: string, weight: number) => {
+    const existingIdx = queue.findIndex(item => item.nodeId === nodeId);
+    if (existingIdx >= 0) {
+      queue[existingIdx].distance = weight;
+      silentBubbleUp(existingIdx);
+    } else {
+      queue.push({ nodeId, distance: weight });
+      silentBubbleUp(queue.length - 1);
+    }
+  };
+
+  const heapExtractMin = () => {
+    if (queue.length === 0) return null;
+    const minItem = queue[0];
+    if (queue.length === 1) {
+      queue.pop();
+    } else {
+      queue[0] = queue.pop()!;
+      silentSiftDown(0);
+    }
+    return minItem;
+  };
+
+  // Helper: relax all incident edges from a newly added vertex in S
+  const relaxFrontierFrom = (nodeId: string) => {
+    const neighbors: { id: string, weight: number, edge: Edge }[] = [];
+    graph.edges.forEach(e => {
+      if (e.source === nodeId && !S.includes(e.target)) {
+        neighbors.push({ id: e.target, weight: e.weight, edge: e });
+      } else if (graph.isDirected === false && e.target === nodeId && !S.includes(e.source)) {
+        neighbors.push({ id: e.source, weight: e.weight, edge: e });
+      }
+    });
+    neighbors.sort((a, b) => a.id.localeCompare(b.id));
+
+    for (const { id: vId, weight, edge } of neighbors) {
+      if (weight < distances[vId]) {
+        distances[vId] = weight;
+        bestEdgeToS[vId] = { u: nodeId, weight, edge };
+        heapUpsert(vId, weight);
+      }
+    }
+  };
+
   pushStep(1, "F ← Ø");
-  pushStep(2, `S ← {${startNodeId}}`);
+
+  S.push(startNodeId);
+  distances[startNodeId] = 0;
+  relaxFrontierFrom(startNodeId);
+  pushStep(2, `S ← {${startNodeId}}`, startNodeId);
 
   // Need to connect (N-1) nodes to the tree
   while (S.length < graph.nodes.length) {
     pushStep(3, `F has ${mstEdges.length} edges (needs ${graph.nodes.length - 1}). S has ${S.length} nodes.`);
 
-    let minEdge: Edge | null = null;
-    let minWeight = Infinity;
-    let u_sel: string = "";
-    let v_sel: string = "";
+    if (queue.length === 0) {
+      pushStep(3, "No more reachable edges to unvisited nodes.", null, null);
+      break; // Graph might be disconnected
+    }
 
-    // Iterate all edges in the graph
-    for (const edge of graph.edges) {
-      const u = edge.source;
-      const v = edge.target;
+    const minItem = queue[0];
+    const v_sel = minItem.nodeId;
+    const { u: u_sel, weight: minWeight, edge: minEdge } = bestEdgeToS[v_sel];
 
-      let candidate = false;
-      let u_curr = u, v_curr = v;
+    pushStep(4, `Found min edge {${u_sel}, ${v_sel}} with weight ${minWeight}`, u_sel, v_sel, minEdge, {
+      nodeIds: [v_sel],
+      type: 'extract'
+    });
 
-      // Case 1: u in S, v not in S
-      if (S.includes(u) && !S.includes(v)) {
-        candidate = true;
+    mstEdges.push({ source: u_sel, target: v_sel });
+    parents[v_sel] = u_sel;
+    pushStep(5, `F ← F ∪ {{${u_sel}, ${v_sel}}}`, u_sel, v_sel, minEdge);
+
+    heapExtractMin();
+    S.push(v_sel);
+    relaxFrontierFrom(v_sel);
+    pushStep(6, `S ← S ∪ {${v_sel}}`, u_sel, v_sel, minEdge);
+  }
+
+  pushStep(3, "F is a spanning tree (or max reachable). Done.");
+  return steps;
+};
+
+// --- PRIM SOLVER (DETAILED - STEP-BY-STEP MIN-HEAP) ---
+export const calculatePrimDetailedSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
+
+  const distances: Record<string, number> = {};
+  const parents: Record<string, string | null> = {};
+  const visited: Record<string, boolean> = {};
+  const queue: PriorityQueueItem[] = []; // Binary Min-Heap array
+  const processedSet: string[] = []; // Set S
+  const mstEdges: { source: string, target: string }[] = []; // Set F
+
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    heapHighlights?: AlgorithmStep['heapHighlights']
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description: desc,
+      distances: { ...distances },
+      parents: { ...parents },
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [...mstEdges],
+      queue: queue.map(i => ({ ...i })),
+      stack: [],
+      processedSet: [...processedSet],
+      currentNodeId: u,
+      currentNeighborId: v,
+      activeEdge: edge,
+      heapHighlights: heapHighlights ? { nodeIds: [...heapHighlights.nodeIds], type: heapHighlights.type } : undefined
+    });
+  };
+
+  // Bubble-up helper for ENQUEUE and DECREASE-KEY (multi-step animation)
+  const bubbleUp = (
+    startIdx: number,
+    line: number,
+    u: string | null,
+    v: string | null,
+    edge: { source: string, target: string } | null
+  ) => {
+    let idx = startIdx;
+    if (idx === 0) {
+      pushStep(
+        line,
+        `Min-Heap: ${queue[0].nodeId} (${queue[0].distance}) is at root, heap property holds`,
+        u,
+        v,
+        edge,
+        { nodeIds: [queue[0].nodeId], type: 'settled' }
+      );
+      return;
+    }
+
+    while (idx > 0) {
+      const parentIdx = Math.floor((idx - 1) / 2);
+      const currentItem = queue[idx];
+      const parentItem = queue[parentIdx];
+
+      if (currentItem.distance < parentItem.distance) {
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: Compare ${currentItem.nodeId} (${currentItem.distance}) < parent ${parentItem.nodeId} (${parentItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'compare' }
+        );
+
+        queue[idx] = parentItem;
+        queue[parentIdx] = currentItem;
+
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: Swap ${currentItem.nodeId} (${currentItem.distance}) with parent ${parentItem.nodeId} (${parentItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'swap' }
+        );
+
+        idx = parentIdx;
+      } else {
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: ${currentItem.nodeId} (${currentItem.distance}) ≥ parent ${parentItem.nodeId} (${parentItem.distance}), heap property holds`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'settled' }
+        );
+        break;
       }
-      // Case 2: Undirected, v in S, u not in S
-      else if (graph.isDirected === false && S.includes(v) && !S.includes(u)) {
-        candidate = true;
-        u_curr = v; v_curr = u; // Logic from S outwards
+    }
+  };
+
+  // Sift-down helper for EXTRACT-MIN (multi-step animation)
+  const siftDown = (startIdx: number, line: number, extractedNodeId: string) => {
+    let idx = startIdx;
+    while (true) {
+      const leftIdx = 2 * idx + 1;
+      const rightIdx = 2 * idx + 2;
+      if (leftIdx >= queue.length) break;
+
+      let smallestIdx = leftIdx;
+      if (rightIdx < queue.length && queue[rightIdx].distance < queue[leftIdx].distance) {
+        smallestIdx = rightIdx;
       }
 
-      if (candidate) {
-        if (edge.weight < minWeight) {
-          minWeight = edge.weight;
-          minEdge = edge;
-          u_sel = u_curr;
-          v_sel = v_curr;
-        } else if (edge.weight === minWeight) {
-          // Tie breaking: Alphabetical on target
-          if (v_curr.localeCompare(v_sel) < 0) {
-            minEdge = edge;
-            u_sel = u_curr;
-            v_sel = v_curr;
+      const currentItem = queue[idx];
+      const childItem = queue[smallestIdx];
+
+      if (childItem.distance < currentItem.distance) {
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: Compare ${currentItem.nodeId} (${currentItem.distance}) > child ${childItem.nodeId} (${childItem.distance})`,
+          extractedNodeId,
+          null,
+          null,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'compare' }
+        );
+
+        queue[idx] = childItem;
+        queue[smallestIdx] = currentItem;
+
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: Swap ${currentItem.nodeId} (${currentItem.distance}) with child ${childItem.nodeId} (${childItem.distance})`,
+          extractedNodeId,
+          null,
+          null,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'swap' }
+        );
+
+        idx = smallestIdx;
+      } else {
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: ${currentItem.nodeId} (${currentItem.distance}) ≤ child ${childItem.nodeId} (${childItem.distance}), heap property holds`,
+          extractedNodeId,
+          null,
+          null,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'settled' }
+        );
+        break;
+      }
+    }
+  };
+
+  graph.nodes.forEach(n => {
+    if (n.id !== startNodeId) {
+      distances[n.id] = Infinity;
+      parents[n.id] = null;
+      visited[n.id] = false;
+    }
+  });
+  pushStep([1, 2], "Initialize all v ≠ s: d[v] = ∞, visited[v] = false");
+
+  distances[startNodeId] = 0;
+  parents[startNodeId] = null;
+  visited[startNodeId] = true;
+  pushStep(3, `Initialize start node ${startNodeId}: d[${startNodeId}] = 0, visited[${startNodeId}] = true`, startNodeId);
+
+  pushStep(4, "Initialize empty Min-Heap Q ← Ø", startNodeId);
+
+  queue.push({ nodeId: startNodeId, distance: 0 });
+  pushStep(5, `Enqueue start node ${startNodeId} (key: 0) into Min-Heap Q`, startNodeId, null, null, {
+    nodeIds: [startNodeId],
+    type: 'insert'
+  });
+
+  while (queue.length > 0) {
+    pushStep(6, "Check if Q is not empty");
+
+    const minItem = queue[0];
+    let u: PriorityQueueItem;
+
+    if (queue.length === 1) {
+      pushStep(7, `Extract-Min: Identify minimum at root ${minItem.nodeId} (Key: ${minItem.distance})`, minItem.nodeId, null, null, {
+        nodeIds: [minItem.nodeId],
+        type: 'extract'
+      });
+      u = queue.pop()!;
+      processedSet.push(u.nodeId);
+      if (parents[u.nodeId]) {
+        mstEdges.push({ source: parents[u.nodeId]!, target: u.nodeId });
+      }
+      pushStep(
+        7,
+        parents[u.nodeId]
+          ? `Extract-Min: Remove ${u.nodeId} (Key: ${u.distance}) and add edge {${parents[u.nodeId]}, ${u.nodeId}} to MST`
+          : `Extract-Min: Remove ${u.nodeId} (Key: ${u.distance}) from Min-Heap`,
+        u.nodeId
+      );
+    } else {
+      pushStep(7, `Extract-Min: Identify minimum at root ${minItem.nodeId} (Key: ${minItem.distance})`, minItem.nodeId, null, null, {
+        nodeIds: [minItem.nodeId],
+        type: 'extract'
+      });
+      const lastItem = queue.pop()!;
+      u = minItem;
+      queue[0] = lastItem;
+      processedSet.push(u.nodeId);
+      if (parents[u.nodeId]) {
+        mstEdges.push({ source: parents[u.nodeId]!, target: u.nodeId });
+      }
+      pushStep(
+        7,
+        parents[u.nodeId]
+          ? `Extract-Min: Remove ${u.nodeId} (add {${parents[u.nodeId]}, ${u.nodeId}} to MST), move last leaf ${lastItem.nodeId} (${lastItem.distance}) to root`
+          : `Extract-Min: Remove ${u.nodeId} (Key: ${u.distance}), move last leaf ${lastItem.nodeId} (${lastItem.distance}) to root`,
+        u.nodeId,
+        null,
+        null,
+        { nodeIds: [lastItem.nodeId], type: 'swap' }
+      );
+      siftDown(0, 7, u.nodeId);
+    }
+
+    // Undirected incident edges {u, v}
+    const neighbors: { id: string, weight: number, edge: Edge }[] = [];
+    graph.edges.forEach(e => {
+      if (e.source === u.nodeId) {
+        neighbors.push({ id: e.target, weight: e.weight, edge: e });
+      } else if (e.target === u.nodeId) {
+        neighbors.push({ id: e.source, weight: e.weight, edge: e });
+      }
+    });
+    neighbors.sort((a, b) => a.id.localeCompare(b.id));
+
+    for (const { id: vId, weight, edge } of neighbors) {
+      pushStep(8, `Inspect neighbor ${vId} of ${u.nodeId} (Weight: ${weight})`, u.nodeId, vId, edge);
+
+      if (!visited[vId]) {
+        pushStep(9, `visited[${vId}] = false (${vId} has not been visited yet)`, u.nodeId, vId, edge);
+
+        distances[vId] = weight;
+        parents[vId] = u.nodeId;
+        pushStep(10, `Set d[${vId}] = w({${u.nodeId}, ${vId}}) = ${weight}`, u.nodeId, vId, edge);
+
+        visited[vId] = true;
+        pushStep(11, `Mark ${vId} as visited: visited[${vId}] = true`, u.nodeId, vId, edge);
+
+        queue.push({ nodeId: vId, distance: weight });
+        pushStep(12, `Enqueue(${vId}, ${weight}, Q): Insert ${vId} at end of Min-Heap`, u.nodeId, vId, edge, {
+          nodeIds: [vId],
+          type: 'insert'
+        });
+        if (queue.length > 1) {
+          bubbleUp(queue.length - 1, 12, u.nodeId, vId, edge);
+        }
+      } else {
+        const qIdx = queue.findIndex(item => item.nodeId === vId);
+        if (qIdx < 0) {
+          pushStep(13, `visited[${vId}] = true, ${vId} ∉ Q (already in MST), skip`, u.nodeId, vId, edge);
+        } else {
+          const currentKey = distances[vId];
+          pushStep(13, `${vId} ∈ Q: Check if w({${u.nodeId}, ${vId}}) (${weight}) < d[${vId}] (${currentKey})`, u.nodeId, vId, edge);
+
+          if (weight < currentKey) {
+            const oldKey = distances[vId];
+            distances[vId] = weight;
+            parents[vId] = u.nodeId;
+            pushStep(14, `Found lighter edge! Update d[${vId}] = ${weight}`, u.nodeId, vId, edge);
+
+            queue[qIdx].distance = weight;
+            pushStep(
+              15,
+              `Decrease-Key(${vId}, ${weight}, Q): Update key of ${vId} from ${oldKey} to ${weight}`,
+              u.nodeId,
+              vId,
+              edge,
+              { nodeIds: [vId], type: 'update' }
+            );
+            bubbleUp(qIdx, 15, u.nodeId, vId, edge);
           }
         }
       }
     }
+  }
 
-    // Highlight the scan process implicitly or just select
-    if (minEdge) {
-      pushStep(4, `Found min edge {${u_sel}, ${v_sel}} with weight ${minWeight}`, u_sel, v_sel, minEdge);
+  pushStep(6, "Queue is empty. Spanning Tree Complete.");
+  return steps;
+};
 
-      mstEdges.push({ source: u_sel, target: v_sel });
-      pushStep(5, `F ← F ∪ {{${u_sel}, ${v_sel}}}`, u_sel, v_sel, minEdge);
+// --- PRIM SOLVER (DETAILED - EDGE-BASED MIN-HEAP) ---
+export const calculatePrimEdgeBasedSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
 
-      S.push(v_sel);
-      distances[v_sel] = minWeight; // Just for display
-      parents[v_sel] = u_sel;
-      pushStep(6, `S ← S ∪ {${v_sel}}`, u_sel, v_sel, minEdge);
+  const distances: Record<string, number> = {};
+  const parents: Record<string, string | null> = {};
+  const visited: Record<string, boolean> = {};
+  const queue: PriorityQueueItem[] = []; // Binary Min-Heap of edges
+  const processedSet: string[] = []; // Set S
+  const mstEdges: { source: string, target: string }[] = []; // Set F
 
-    } else {
-      pushStep(3, "No more reachable edges to unvisited nodes.", null, null);
-      break; // Graph might be disconnected
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    heapHighlights?: AlgorithmStep['heapHighlights']
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description: desc,
+      distances: { ...distances },
+      parents: { ...parents },
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [...mstEdges],
+      queue: queue.map(i => ({ ...i, edge: i.edge ? { ...i.edge } : undefined })),
+      stack: [],
+      processedSet: [...processedSet],
+      currentNodeId: u,
+      currentNeighborId: v,
+      activeEdge: edge,
+      heapHighlights: heapHighlights ? { nodeIds: [...heapHighlights.nodeIds], type: heapHighlights.type } : undefined
+    });
+  };
+
+  const itemName = (item: PriorityQueueItem) => item.label || item.nodeId;
+
+  // Bubble-up helper for ENQUEUE (multi-step animation)
+  const bubbleUp = (
+    startIdx: number,
+    line: number,
+    u: string | null,
+    v: string | null,
+    edge: { source: string, target: string } | null
+  ) => {
+    let idx = startIdx;
+    if (idx === 0) {
+      pushStep(
+        line,
+        `Min-Heap: ${itemName(queue[0])} (${queue[0].distance}) is at root, heap property holds`,
+        u,
+        v,
+        edge,
+        { nodeIds: [queue[0].nodeId], type: 'settled' }
+      );
+      return;
+    }
+
+    while (idx > 0) {
+      const parentIdx = Math.floor((idx - 1) / 2);
+      const currentItem = queue[idx];
+      const parentItem = queue[parentIdx];
+
+      if (currentItem.distance < parentItem.distance) {
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: Compare ${itemName(currentItem)} (${currentItem.distance}) < parent ${itemName(parentItem)} (${parentItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'compare' }
+        );
+
+        queue[idx] = parentItem;
+        queue[parentIdx] = currentItem;
+
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: Swap ${itemName(currentItem)} (${currentItem.distance}) with parent ${itemName(parentItem)} (${parentItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'swap' }
+        );
+
+        idx = parentIdx;
+      } else {
+        pushStep(
+          line,
+          `Min-Heap Bubble-Up: ${itemName(currentItem)} (${currentItem.distance}) ≥ parent ${itemName(parentItem)} (${parentItem.distance}), heap property holds`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, parentItem.nodeId], type: 'settled' }
+        );
+        break;
+      }
+    }
+  };
+
+  // Sift-down helper for EXTRACT-MIN (multi-step animation)
+  const siftDown = (
+    startIdx: number,
+    line: number,
+    u: string | null,
+    v: string | null,
+    edge: { source: string, target: string } | null
+  ) => {
+    let idx = startIdx;
+    while (true) {
+      const leftIdx = 2 * idx + 1;
+      const rightIdx = 2 * idx + 2;
+      if (leftIdx >= queue.length) break;
+
+      let smallestIdx = leftIdx;
+      if (rightIdx < queue.length && queue[rightIdx].distance < queue[leftIdx].distance) {
+        smallestIdx = rightIdx;
+      }
+
+      const currentItem = queue[idx];
+      const childItem = queue[smallestIdx];
+
+      if (childItem.distance < currentItem.distance) {
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: Compare ${itemName(currentItem)} (${currentItem.distance}) > child ${itemName(childItem)} (${childItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'compare' }
+        );
+
+        queue[idx] = childItem;
+        queue[smallestIdx] = currentItem;
+
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: Swap ${itemName(currentItem)} (${currentItem.distance}) with child ${itemName(childItem)} (${childItem.distance})`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'swap' }
+        );
+
+        idx = smallestIdx;
+      } else {
+        pushStep(
+          line,
+          `Min-Heap Sift-Down: ${itemName(currentItem)} (${currentItem.distance}) ≤ child ${itemName(childItem)} (${childItem.distance}), heap property holds`,
+          u,
+          v,
+          edge,
+          { nodeIds: [currentItem.nodeId, childItem.nodeId], type: 'settled' }
+        );
+        break;
+      }
+    }
+  };
+
+  const getIncidentNeighbors = (nodeId: string) => {
+    const neighbors: { id: string, weight: number, edge: Edge }[] = [];
+    graph.edges.forEach(e => {
+      if (e.source === nodeId) {
+        neighbors.push({ id: e.target, weight: e.weight, edge: e });
+      } else if (e.target === nodeId) {
+        neighbors.push({ id: e.source, weight: e.weight, edge: e });
+      }
+    });
+    neighbors.sort((a, b) => a.id.localeCompare(b.id));
+    return neighbors;
+  };
+
+  // Lines 1 & 2: for each v ∈ V\{s} do visited[v] ← false
+  graph.nodes.forEach(n => {
+    distances[n.id] = Infinity;
+    parents[n.id] = null;
+    if (n.id !== startNodeId) {
+      visited[n.id] = false;
+    }
+  });
+  pushStep([1, 2], `Initialize all v ≠ ${startNodeId}: visited[v] = false`);
+
+  // Line 3: visited[s] ← true; F ← Ø
+  visited[startNodeId] = true;
+  distances[startNodeId] = 0;
+  processedSet.push(startNodeId);
+  pushStep(3, `Initialize start node ${startNodeId}: visited[${startNodeId}] = true, F ← Ø`, startNodeId);
+
+  // Line 4: Q ← Ø
+  pushStep(4, "Initialize empty Min-Heap Q ← Ø", startNodeId);
+
+  // Lines 5 & 6: for each {s, v} ∈ E do ENQUEUE({s, v}, w({s, v}), Q)
+  const startNeighbors = getIncidentNeighbors(startNodeId);
+  for (const { id: vId, weight, edge } of startNeighbors) {
+    pushStep(5, `Inspect edge {${startNodeId}, ${vId}} (Weight: ${weight})`, startNodeId, vId, edge);
+
+    const edgeKey = `${startNodeId}-${vId}`;
+    const edgeLabel = `{${startNodeId},${vId}}`;
+    queue.push({ nodeId: edgeKey, label: edgeLabel, distance: weight, edge: { source: startNodeId, target: vId } });
+    pushStep(
+      6,
+      `Enqueue(${edgeLabel}, ${weight}, Q): Insert edge at end of Min-Heap`,
+      startNodeId,
+      vId,
+      edge,
+      { nodeIds: [edgeKey], type: 'insert' }
+    );
+    if (queue.length > 1) {
+      bubbleUp(queue.length - 1, 6, startNodeId, vId, edge);
     }
   }
 
-  pushStep(3, "F is a spanning tree (or max reachable). Done.");
+  // Line 7: while Q ≠ Ø do
+  while (queue.length > 0) {
+    pushStep(7, "Check if Q is not empty");
+
+    // Line 8: {u, v} ← EXTRACT-MIN(Q)
+    const minItem = queue[0];
+    const uId = minItem.edge!.source;
+    const vId = minItem.edge!.target;
+    const extractedEdge = { source: uId, target: vId };
+    const edgeLabel = itemName(minItem);
+
+    if (queue.length === 1) {
+      pushStep(
+        8,
+        `Extract-Min: Identify minimum edge ${edgeLabel} (Weight: ${minItem.distance}) at root`,
+        uId,
+        vId,
+        extractedEdge,
+        { nodeIds: [minItem.nodeId], type: 'extract' }
+      );
+      queue.pop();
+      pushStep(8, `Extract-Min: Remove edge ${edgeLabel} (Weight: ${minItem.distance}) from Min-Heap`, uId, vId, extractedEdge);
+    } else {
+      pushStep(
+        8,
+        `Extract-Min: Identify minimum edge ${edgeLabel} (Weight: ${minItem.distance}) at root`,
+        uId,
+        vId,
+        extractedEdge,
+        { nodeIds: [minItem.nodeId], type: 'extract' }
+      );
+      const lastItem = queue.pop()!;
+      queue[0] = lastItem;
+      pushStep(
+        8,
+        `Extract-Min: Remove ${edgeLabel}, move last leaf ${itemName(lastItem)} (${lastItem.distance}) to root`,
+        uId,
+        vId,
+        extractedEdge,
+        { nodeIds: [lastItem.nodeId], type: 'swap' }
+      );
+      siftDown(0, 8, uId, vId, extractedEdge);
+    }
+
+    // Line 9: if visited[v] = false then
+    if (!visited[vId]) {
+      pushStep(9, `visited[${vId}] = false (${vId} not yet in MST)`, uId, vId, extractedEdge);
+
+      // Line 10: F ← F ∪ {{u, v}}
+      mstEdges.push({ source: uId, target: vId });
+      parents[vId] = uId;
+      distances[vId] = minItem.distance;
+      pushStep(10, `Add edge {${uId}, ${vId}} to F`, uId, vId, extractedEdge);
+
+      // Line 11: visited[v] ← true
+      visited[vId] = true;
+      processedSet.push(vId);
+      pushStep(11, `Mark ${vId} as visited: visited[${vId}] = true`, vId, null, extractedEdge);
+
+      // Lines 12-14: for each {v, x} ∈ E do if visited[x] = false then ENQUEUE({v, x}, w({v, x}), Q)
+      const neighbors = getIncidentNeighbors(vId);
+      for (const { id: xId, weight, edge } of neighbors) {
+        pushStep(12, `Inspect edge {${vId}, ${xId}} (Weight: ${weight})`, vId, xId, edge);
+
+        if (!visited[xId]) {
+          pushStep(13, `visited[${xId}] = false (${xId} not yet in MST)`, vId, xId, edge);
+
+          const nextKey = `${vId}-${xId}`;
+          const nextLabel = `{${vId},${xId}}`;
+          queue.push({ nodeId: nextKey, label: nextLabel, distance: weight, edge: { source: vId, target: xId } });
+          pushStep(
+            14,
+            `Enqueue(${nextLabel}, ${weight}, Q): Insert edge at end of Min-Heap`,
+            vId,
+            xId,
+            edge,
+            { nodeIds: [nextKey], type: 'insert' }
+          );
+          if (queue.length > 1) {
+            bubbleUp(queue.length - 1, 14, vId, xId, edge);
+          }
+        } else {
+          pushStep(13, `visited[${xId}] = true (${xId} already in MST), skip`, vId, xId, edge);
+        }
+      }
+    } else {
+      pushStep(9, `visited[${vId}] = true (${vId} already in MST, skip stale edge {${uId}, ${vId}})`, uId, vId, extractedEdge);
+    }
+  }
+
+  pushStep(7, "Queue is empty. Spanning Tree Complete.");
   return steps;
 };
 
@@ -1144,28 +2003,24 @@ class UnionFind {
   }
 }
 
+// --- KRUSKAL SOLVER (HIGH-LEVEL) ---
 export const calculateKruskalSteps = (graph: Graph): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
   const mstEdges: { source: string, target: string }[] = []; // Set F
-
-  // Data Structures
-  const rep: Record<string, string> = {};
-  const members: Record<string, string[]> = {};
+  const uf = new UnionFind(graph.nodes);
 
   let stepCounter = 0;
-  const pushStep = (line: number, desc: string, u: string | null = null, v: string | null = null, edge: { source: string, target: string } | null = null) => {
+  const pushStep = (line: number | number[], desc: string, u: string | null = null, v: string | null = null, edge: { source: string, target: string } | null = null) => {
     steps.push({
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
       distances: {},
-      parents: { ...rep }, // Map rep to parents for visualization compatibility (though semantics differ)
-      unionFindMembers: JSON.parse(JSON.stringify(members)), // Deep copy
+      parents: { ...uf.parent },
       discoveryTimes: {},
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [...mstEdges],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: [],
@@ -1175,143 +2030,76 @@ export const calculateKruskalSteps = (graph: Graph): AlgorithmStep[] => {
     });
   };
 
-  // 1. Init
-  // 1. Line 1: Kruskal Function Entry
-  pushStep(1, "Kruskal(G = (V, E))");
-
-  // 2. Line 2: F <- Empty
-  pushStep(2, "F ← Ø");
-
-  // 3. Line 3: Call MAKE(V)
-  pushStep(3, "MAKE(V)");
-
-  // Execute Make(V) Logic (Helper function lines 10-13)
-  pushStep(10, "Make(V):");
-  graph.nodes.forEach(node => {
-    rep[node.id] = node.id;
-    members[node.id] = [node.id];
-    pushStep(12, `rep[${node.id}] ← ${node.id}`, node.id);
-    pushStep(13, `members[${node.id}] ← {${node.id}}`, node.id);
-  });
-
-  // 18. Sort Edges
+  // Line 1: Sort edges ascending by weight
   const sortedEdges = [...graph.edges].sort((a, b) => {
     if (a.weight !== b.weight) return a.weight - b.weight;
     if (a.source !== b.source) return a.source.localeCompare(b.source);
     return a.target.localeCompare(b.target);
   });
-  pushStep(4, "Sort edges by weight ascending");
+  pushStep(1, `Sort ${sortedEdges.length} edges ascending by weight`);
 
-  // Helper: Same(u, v)
-  const same = (u: string, v: string, edge: Edge) => {
-    pushStep(15, `Same(${u}, ${v}): Check rep[${u}] == rep[${v}]`, u, v, edge);
-    const result = rep[u] === rep[v];
-    pushStep(16, `return (${rep[u]} == ${rep[v]}) -> ${result}`, u, v, edge);
-    return result;
-  };
+  // Line 2: F ← ∅
+  pushStep(2, "Initialize F ← ∅");
 
-  // Helper: Union(u, v)
-  const union = (u: string, v: string, edge: Edge) => {
-    pushStep(18, `Union(${u}, ${v})`, u, v, edge);
-
-    let rootU = rep[u];
-    let rootV = rep[v];
-
-    // 10. Check sizes
-    pushStep(19, `if |members[${rootU}]| (${members[rootU].length}) > |members[${rootV}]| (${members[rootV].length})`, u, v, edge);
-    if (members[rootU].length > members[rootV].length) {
-      pushStep(20, `Swap ${u}, ${v}`, u, v, edge);
-      // Swap u, v effectively means we merge smaller into larger. 
-      // The code says "Swap u, v". In our context, we just swap the roots we are working with.
-      [u, v] = [v, u];
-      [rootU, rootV] = [rootV, rootU];
-    }
-
-    // 12. Loop x in members[rep[u]]
-    // Note: After swap, u is the one being merged INTO v. So we iterate members[rep[u]].
-    // VISUALIZATION FIX: Sort so that rootU is processed LAST. 
-    // This allows rootU to remain the "representative" (rep[rootU] == rootU) until the very end,
-    // keeping the "members[rootU]" row visible in the table as it shrinks.
-    const membersToMove = [...members[rootU]].sort((a, b) => {
-      if (a === rootU) return 1;
-      if (b === rootU) return -1;
-      return a.localeCompare(b);
-    });
-
-    for (const x of membersToMove) {
-      pushStep(21, `for x (${x}) in members[${rootU}]`, u, v, edge);
-
-      // 13. rep[x] <- rep[v]
-      rep[x] = rootV;
-      pushStep(22, `rep[${x}] ← ${rootV}`, u, v, edge);
-
-      // 14. members[rep[v]] <- members[rep[v]] U {x}
-      // VISUALIZATION FIX: Explicitly remove from old set and add to new set step-by-step
-      members[rootU] = members[rootU].filter(m => m !== x);
-      members[rootV].push(x);
-
-      // Optional: Sort members[rootV] for cleanliness if desired, but append is fine for showing history
-      // members[rootV].sort(); 
-
-      pushStep(23, `members[${rootV}] ← members[${rootV}] ∪ {${x}}`, u, v, edge);
-    }
-
-    // Cleanup old members set to avoid clutter in visualization if we iterate keys
-    delete members[rootU];
-  };
-
-  // Main Loop
-  for (const edge of sortedEdges) {
+  // Line 3: for i ← 1, ..., m do
+  for (let i = 0; i < sortedEdges.length; i++) {
+    const edge = sortedEdges[i];
     const u = edge.source;
     const v = edge.target;
-    pushStep(4, `Inspect edge {${u}, ${v}} (w: ${edge.weight})`, u, v, edge);
 
-    // 19. if not Same(u, v)
-    if (!same(u, v, edge)) {
-      pushStep(5, `Same(${u}, ${v}) is false.`, u, v, edge);
+    pushStep([3, 4], `e_${i + 1} = {${u}, ${v}} (Weight: ${edge.weight})`, u, v, edge);
 
-      // 20. F <- F U {(u, v)}
+    if (uf.find(u) !== uf.find(v)) {
+      pushStep(5, `${u} and ${v} are in different connected components (ZHK) of (V, F)`, u, v, edge);
+
       mstEdges.push({ source: u, target: v });
-      pushStep(6, `F ← F ∪ {(${u}, ${v})}`, u, v, edge);
-
-      // 21. Union(u, v)
-      union(u, v, edge);
+      uf.union(u, v);
+      pushStep(6, `Add edge {${u}, ${v}} to F`, u, v, edge);
     } else {
-      pushStep(5, `Same(${u}, ${v}) is true. Cycle detected. Skip.`, u, v, edge);
+      pushStep(5, `${u} and ${v} are already in the same connected component (ZHK) → cycle, skip`, u, v, edge);
     }
   }
 
-  pushStep(8, "return F (MST completed)");
+  pushStep(7, "return F (MST completed)");
   return steps;
 };
 
-// --- BORUVKA SOLVER ---
-export const calculateBoruvkaSteps = (graph: Graph): AlgorithmStep[] => {
+// --- KRUSKAL SOLVER (DETAILED - UNION-FIND WITH TREES) ---
+export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
   const mstEdges: { source: string, target: string }[] = []; // Set F
-
-  // Union Find for components
-  const uf = new UnionFind(graph.nodes);
-
-  // Used for visualizing the edges e1...ek for the current iteration
-  // Map component root -> edge
-  let currentMinEdges: { root: string, edge: Edge }[] = [];
-  let currentComponentNodes: string[] = []; // For highlighting nodes in S_i
+  const parent: Record<string, string> = {};
+  const size: Record<string, number> = {};
 
   let stepCounter = 0;
-  const pushStep = (line: number, desc: string, u: string | null = null, v: string | null = null, edge: { source: string, target: string } | null = null) => {
+  const pushStep = (
+    line: number | number[],
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    ufHighlight?: AlgorithmStep['unionFindHighlight']
+  ) => {
     steps.push({
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
       distances: {},
-      parents: { ...uf.parent }, // Snapshot of UF parents for visualization
+      parents: { ...parent },
+      unionFindSizes: { ...size },
+      unionFindHighlight: ufHighlight
+        ? {
+            nodes: ufHighlight.nodes ? [...ufHighlight.nodes] : undefined,
+            sets: ufHighlight.sets ? [...ufHighlight.sets] : undefined,
+            pendingUnion: ufHighlight.pendingUnion ? { ...ufHighlight.pendingUnion } : undefined,
+            type: ufHighlight.type,
+          }
+        : undefined,
       discoveryTimes: {},
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [...mstEdges],
-      boruvkaMinEdges: [...currentMinEdges],
-      queue: currentComponentNodes.map(id => ({ nodeId: id, distance: 0 })), // Reuse queue for S_i highlighting
+      queue: [],
       stack: [],
       processedSet: [],
       currentNodeId: u,
@@ -1320,117 +2108,271 @@ export const calculateBoruvkaSteps = (graph: Graph): AlgorithmStep[] => {
     });
   };
 
-  pushStep(1, "F ← Ø");
+  // Line 1: Sort edges ascending by weight
+  const sortedEdges = [...graph.edges].sort((a, b) => {
+    if (a.weight !== b.weight) return a.weight - b.weight;
+    if (a.source !== b.source) return a.source.localeCompare(b.source);
+    return a.target.localeCompare(b.target);
+  });
+  pushStep(1, `Sort ${sortedEdges.length} edges ascending by weight`);
 
-  let numComponents = graph.nodes.length;
+  // Line 2 & 11-12: F ← ∅; INIT(V)
+  pushStep(2, "Initialize F ← ∅ and call INIT(V)");
+  const sortedNodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
+  sortedNodes.forEach(n => {
+    parent[n.id] = n.id;
+    size[n.id] = 1;
+  });
+  pushStep([11, 12], "INIT(V): For each v ∈ V, set parent[v] ← v and size[v] ← 1");
 
-  while (numComponents > 1) {
-    // Clear the visualizer min edges for start of new iteration
-    currentMinEdges = [];
+  // Helper: FIND(x) walking parent pointers step-by-step
+  const findWithSteps = (startX: string, u: string, v: string, edge: Edge, label: string): string => {
+    let curr = startX;
+    const path = [curr];
+    pushStep(14, `FIND(${startX}): Start at ${curr}`, u, v, edge, { nodes: [...path], type: 'find' });
 
-    pushStep(2, `Checking connectivity. ${numComponents} components remaining.`);
-
-    // Identify connected components
-    pushStep(3, "Identify Connected Components (S1...Sk)");
-
-    // 1. Build Component Map: Root -> Node[]
-    const components: Record<string, string[]> = {};
-    graph.nodes.forEach(n => {
-      const root = uf.find(n.id);
-      if (!components[root]) components[root] = [];
-      components[root].push(n.id);
-    });
-
-    // Sort roots for deterministic iteration order
-    const sortedRoots = Object.keys(components).sort();
-
-    if (sortedRoots.length <= 1) {
-      pushStep(2, "Only 1 component left (Spanning Tree formed).");
-      break;
+    while (parent[curr] !== curr) {
+      const next = parent[curr];
+      path.push(next);
+      pushStep(15, `FIND(${startX}): Follow parent pointer ${curr} → ${next}`, u, v, edge, { nodes: [...path], type: 'find' });
+      curr = next;
     }
 
-    // Edges to be added after the loop
-    const edgesToAdd: Edge[] = [];
-    const addedEdgeKeys = new Set<string>();
-    const getEdgeKey = (e: Edge) => e.source < e.target ? `${e.source}-${e.target}` : `${e.target}-${e.source}`;
+    pushStep(16, `FIND(${startX}): Reached root ${label} = ${curr}`, u, v, edge, { nodes: [...path], type: 'find' });
+    return curr;
+  };
 
-    // 2. Iterate components (S_i) - Pseudocode loop 1 to k
-    for (let i = 0; i < sortedRoots.length; i++) {
-      const root = sortedRoots[i];
-      const nodesInS = components[root];
-      currentComponentNodes = nodesInS; // Highlight S_i
+  // Main Loop
+  for (let i = 0; i < sortedEdges.length; i++) {
+    const edge = sortedEdges[i];
+    const u = edge.source;
+    const v = edge.target;
 
-      pushStep(4, `Inspecting Component S${i + 1} (Root: ${root})`);
+    pushStep([3, 4], `Inspect e_${i + 1} = {${u}, ${v}} (Weight: ${edge.weight})`, u, v, edge);
 
-      // Find min outgoing edge for S_i
-      let minEdge: Edge | null = null;
-      let minWeight = Infinity;
+    pushStep(5, `Find roots of ${u} and ${v}: r₁ ← FIND(${u}), r₂ ← FIND(${v})`, u, v, edge, { nodes: [u, v], type: 'find' });
+    const r1 = findWithSteps(u, u, v, edge, 'r₁');
+    const r2 = findWithSteps(v, u, v, edge, 'r₂');
 
-      for (const edge of graph.edges) {
-        const u = edge.source;
-        const v = edge.target;
+    if (r1 !== r2) {
+      pushStep(6, `r₁ (${r1}) ≠ r₂ (${r2}) → different trees, add edge`, u, v, edge, { nodes: [r1, r2], type: 'different' });
 
-        const rootU = uf.find(u);
-        const rootV = uf.find(v);
+      mstEdges.push({ source: u, target: v });
+      pushStep(7, `F ← F ∪ {{${u}, ${v}}}`, u, v, edge, { nodes: [r1, r2], type: 'different' });
 
-        // Check if edge connects S_i to outside
-        let isOutgoing = false;
-        if (rootU === root && rootV !== root) isOutgoing = true;
-        else if (rootV === root && rootU !== root) isOutgoing = true;
+      pushStep(8, `Call UNION(${r1}, ${r2})`, u, v, edge, { nodes: [r1, r2], type: 'compare' });
 
-        if (isOutgoing) {
-          if (edge.weight < minWeight) {
-            minWeight = edge.weight;
-            minEdge = edge;
-          }
-        }
-      }
-
-      if (minEdge) {
-        // Add to visual list for this iteration
-        currentMinEdges.push({ root, edge: minEdge });
-
-        pushStep(5, `Found min outgoing edge {${minEdge.source}, ${minEdge.target}} (w:${minEdge.weight})`, null, null, minEdge);
-
-        // Add to merge list
-        const key = getEdgeKey(minEdge);
-        if (!addedEdgeKeys.has(key)) {
-          edgesToAdd.push(minEdge);
-          addedEdgeKeys.add(key);
-        }
+      // UNION(r1, r2) with Union-by-Size
+      let childRoot = r1;
+      let parentRoot = r2;
+      if (size[childRoot] > size[parentRoot]) {
+        pushStep(
+          19,
+          `UNION: size[${childRoot}] (${size[childRoot]}) > size[${parentRoot}] (${size[parentRoot]}) → swap r₁, r₂`,
+          u,
+          v,
+          edge,
+          { nodes: [childRoot, parentRoot], type: 'compare' }
+        );
+        [childRoot, parentRoot] = [parentRoot, childRoot];
       } else {
-        pushStep(5, `No outgoing edge found for S${i + 1} (Disconnected Graph?)`);
+        pushStep(
+          19,
+          `UNION: size[${childRoot}] (${size[childRoot]}) ≤ size[${parentRoot}] (${size[parentRoot]}) → no swap needed`,
+          u,
+          v,
+          edge,
+          { nodes: [childRoot, parentRoot], type: 'compare' }
+        );
       }
-    }
 
-    currentComponentNodes = []; // Clear highlight
+      parent[childRoot] = parentRoot;
+      pushStep(20, `UNION: Set parent[${childRoot}] ← ${parentRoot}`, u, v, edge, { nodes: [childRoot, parentRoot], type: 'union' });
 
-    if (edgesToAdd.length === 0) {
-      pushStep(2, "No edges connect remaining components. Graph disconnected.", null, null);
-      break;
-    }
-
-    // 3. Merge
-    for (const edge of edgesToAdd) {
-      const u = edge.source;
-      const v = edge.target;
-
-      const rootU = uf.find(u);
-      const rootV = uf.find(v);
-
-      if (rootU !== rootV) {
-        mstEdges.push({ source: u, target: v });
-        // Push Step BEFORE union to show components separate and edge active
-        pushStep(6, `Add min edge {${u}, ${v}} to F. Merge sets.`, u, v, edge);
-        uf.union(u, v);
-        numComponents--;
-      }
+      size[parentRoot] = size[parentRoot] + size[childRoot];
+      pushStep(21, `UNION: Update size[${parentRoot}] ← ${size[parentRoot]}`, u, v, edge, { nodes: [parentRoot], type: 'union' });
+    } else {
+      pushStep(6, `r₁ == r₂ (${r1}) → same tree (cycle), skip`, u, v, edge, { nodes: [r1], type: 'same' });
     }
   }
 
-  currentMinEdges = []; // Clean up
-  pushStep(6, "F is a spanning tree (or max reachable). Done.");
+  pushStep(9, "return F (MST completed)");
+  return steps;
+};
 
+// --- KRUSKAL SOLVER (DETAILED - UNION-FIND WITH ARRAY S[·] & DOUBLY LINKED LISTS) ---
+export const calculateKruskalArrayListsSteps = (graph: Graph): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
+  const mstEdges: { source: string, target: string }[] = []; // Set F
+  const arrayS: Record<string, string> = {}; // S[v] -> "S1", "S2", ...
+  const lists: Record<string, string[]> = {}; // L[S_k] -> ["A", "E", ...]
+  const parents: Record<string, string> = {}; // Canonical root for compatibility
+
+  const formatSetName = (s: string) => {
+    const num = s.replace('S', '');
+    const subscripts: Record<string, string> = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉' };
+    return 'S' + num.split('').map(ch => subscripts[ch] || ch).join('');
+  };
+
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    desc: string,
+    u: string | null = null,
+    v: string | null = null,
+    edge: { source: string, target: string } | null = null,
+    ufHighlight?: AlgorithmStep['unionFindHighlight']
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description: desc,
+      distances: {},
+      parents: { ...parents },
+      unionFindArrayS: { ...arrayS },
+      unionFindMembers: JSON.parse(JSON.stringify(lists)),
+      unionFindHighlight: ufHighlight
+        ? {
+            nodes: ufHighlight.nodes ? [...ufHighlight.nodes] : undefined,
+            sets: ufHighlight.sets ? [...ufHighlight.sets] : undefined,
+            type: ufHighlight.type,
+          }
+        : undefined,
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [...mstEdges],
+      queue: [],
+      stack: [],
+      processedSet: [],
+      currentNodeId: u,
+      currentNeighborId: v,
+      activeEdge: edge
+    });
+  };
+
+  // Line 1: Sort edges ascending by weight
+  const sortedEdges = [...graph.edges].sort((a, b) => {
+    if (a.weight !== b.weight) return a.weight - b.weight;
+    if (a.source !== b.source) return a.source.localeCompare(b.source);
+    return a.target.localeCompare(b.target);
+  });
+  pushStep(1, `Sort ${sortedEdges.length} edges ascending by weight`);
+
+  // Line 2 & 11-12: F ← ∅; INIT(V)
+  pushStep(2, "Initialize F ← ∅ and call INIT(V)");
+  const sortedNodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
+  sortedNodes.forEach((n, idx) => {
+    const setId = `S${idx + 1}`;
+    arrayS[n.id] = setId;
+    lists[setId] = [n.id];
+    parents[n.id] = n.id;
+  });
+  pushStep([11, 12], "INIT(V): Set S[vₖ] ← Sₖ and doubly linked list L[Sₖ] ← [vₖ] for all k = 1..n");
+
+  // Main Loop
+  for (let i = 0; i < sortedEdges.length; i++) {
+    const edge = sortedEdges[i];
+    const u = edge.source;
+    const v = edge.target;
+
+    pushStep([3, 4], `Inspect e_${i + 1} = {${u}, ${v}} (Weight: ${edge.weight})`, u, v, edge);
+
+    // Line 5 & 14-15: S1 ← FIND(u); S2 ← FIND(v)
+    const s1 = arrayS[u];
+    const s2 = arrayS[v];
+    const s1Fmt = formatSetName(s1);
+    const s2Fmt = formatSetName(s2);
+
+    pushStep([5, 15], `FIND(${u}) = S[${u}] = ${s1Fmt},  FIND(${v}) = S[${v}] = ${s2Fmt}`, u, v, edge, {
+      nodes: [u, v],
+      sets: s1 === s2 ? [s1] : [s1, s2],
+      type: 'find'
+    });
+
+    if (s1 !== s2) {
+      pushStep(6, `${s1Fmt} ≠ ${s2Fmt} → different sets, add edge`, u, v, edge, {
+        nodes: [u, v],
+        sets: [s1, s2],
+        type: 'different'
+      });
+
+      mstEdges.push({ source: u, target: v });
+      pushStep(7, `F ← F ∪ {{${u}, ${v}}}`, u, v, edge, {
+        nodes: [u, v],
+        sets: [s1, s2],
+        type: 'different'
+      });
+
+      pushStep(8, `Call UNION(${s1Fmt}, ${s2Fmt})`, u, v, edge, {
+        sets: [s1, s2],
+        type: 'compare'
+      });
+
+      // Line 18: if |L[S1]| > |L[S2]| then swap S1, S2
+      let smallSet = s1;
+      let largeSet = s2;
+      if (lists[smallSet].length > lists[largeSet].length) {
+        pushStep(
+          18,
+          `UNION: |L[${formatSetName(smallSet)}]| (${lists[smallSet].length}) > |L[${formatSetName(largeSet)}]| (${lists[largeSet].length}) → swap so smaller list is updated`,
+          u,
+          v,
+          edge,
+          { sets: [smallSet, largeSet], type: 'compare' }
+        );
+        [smallSet, largeSet] = [largeSet, smallSet];
+      } else {
+        pushStep(
+          18,
+          `UNION: |L[${formatSetName(smallSet)}]| (${lists[smallSet].length}) ≤ |L[${formatSetName(largeSet)}]| (${lists[largeSet].length}) → merge ${formatSetName(smallSet)} into ${formatSetName(largeSet)}`,
+          u,
+          v,
+          edge,
+          { sets: [smallSet, largeSet], type: 'compare' }
+        );
+      }
+
+      const smallFmt = formatSetName(smallSet);
+      const largeFmt = formatSetName(largeSet);
+      const targetRep = lists[largeSet][0];
+
+      // Line 19: for each x ∈ L[S1] do S[x] ← S2
+      const movingNodes = [...lists[smallSet]];
+      for (const x of movingNodes) {
+        arrayS[x] = largeSet;
+        parents[x] = targetRep;
+        pushStep(
+          19,
+          `UNION: Update array S[${x}] ← ${largeFmt}`,
+          u,
+          v,
+          edge,
+          { nodes: [x], sets: [smallSet, largeSet], type: 'update' }
+        );
+      }
+
+      // Line 20: Append L[S1] to the end of L[S2] in O(1)
+      lists[largeSet] = [...lists[largeSet], ...movingNodes];
+      delete lists[smallSet];
+      pushStep(
+        20,
+        `UNION: Append list L[${smallFmt}] to end of L[${largeFmt}] (O(1) via tail pointer)`,
+        u,
+        v,
+        edge,
+        { nodes: movingNodes, sets: [largeSet], type: 'union' }
+      );
+    } else {
+      pushStep(6, `${s1Fmt} == ${s2Fmt} → same set (cycle), skip`, u, v, edge, {
+        nodes: [u, v],
+        sets: [s1],
+        type: 'same'
+      });
+    }
+  }
+
+  pushStep(9, "return F (MST completed)");
   return steps;
 };
 
@@ -1467,7 +2409,6 @@ export const calculateTarjanSteps = (graph: Graph, startNodeId: string): Algorit
       finishTimes: {}, // Not used
       edgeClassifications: { ...edgeClassifications },
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: [...visited],
@@ -1986,7 +2927,6 @@ export const calculateEulerSteps = (graph: Graph, startNodeId: string): Algorith
       finishTimes: {},
       edgeClassifications: classifications,
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: [],
@@ -2185,7 +3125,6 @@ export const calculateEulerADSteps = (graph: Graph, startNodeId: string): Algori
       finishTimes: {},
       edgeClassifications: classifications,
       mstEdges: [],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: [],
@@ -2410,7 +3349,6 @@ export const calculateGreedyMatchingSteps = (graph: Graph): AlgorithmStep[] => {
       finishTimes: {},
       edgeClassifications: classifications,
       mstEdges: [...matching], // Use mstEdges to show the matching
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: Array.from(removedNodes), // Track removed nodes
@@ -2620,7 +3558,6 @@ export const calculateHopcroftKarpSteps = (graph: Graph): AlgorithmStep[] => {
       finishTimes: {},
       edgeClassifications: {},
       mstEdges: [...matching],
-      boruvkaMinEdges: [],
       queue: [],
       stack: [],
       processedSet: Array.from(visited),
@@ -3065,7 +4002,7 @@ export const calculateGreedyColoringSteps = (graph: Graph): AlgorithmStep[] => {
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
-      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], boruvkaMinEdges: [], queue: [], stack: nodeIds, processedSet: [],
+      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], queue: [], stack: nodeIds, processedSet: [],
       currentNodeId: u, currentNeighborId: null, activeEdge: null,
       nodeColors: { ...nodeColors }
     });
@@ -3139,7 +4076,7 @@ export const calculateSmallestLastColoringSteps = (graph: Graph): AlgorithmStep[
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
-      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], boruvkaMinEdges: [], queue: [], stack: displayOrder,
+      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], queue: [], stack: displayOrder,
       processedSet: removedNodes, // Use processedSet to track hidden nodes for this algo
       currentNodeId: u, currentNeighborId: null, activeEdge: null,
       nodeColors: { ...nodeColors },
@@ -3338,7 +4275,7 @@ export const calculateFordFulkersonSteps = (graph: Graph): AlgorithmStep[] => {
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
-      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], boruvkaMinEdges: [], queue: [], stack: [], processedSet: [],
+      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], queue: [], stack: [], processedSet: [],
       currentNodeId: u, currentNeighborId: null, activeEdge: null,
       residualEdges: residualEdges,
       path: path.length > 0 ? path : undefined,
@@ -3560,7 +4497,7 @@ export const calculateLongPathSteps = (graph: Graph): AlgorithmStep[] => {
       lineNumber: line,
       description: desc,
       distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {},
-      edgeClassifications: {}, mstEdges: [], boruvkaMinEdges: [], queue: [], stack: [], processedSet: [],
+      edgeClassifications: {}, mstEdges: [], queue: [], stack: [], processedSet: [],
       currentNodeId: highlightNode || null, currentNeighborId: highlightNeighbor || null, activeEdge: null,
 
       longPathIteration: iter,
@@ -3935,7 +4872,7 @@ export const calculateHamiltonPathSteps = (graph: Graph): AlgorithmStep[] => {
       stepId: stepCounter++,
       lineNumber: line,
       description: desc,
-      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], boruvkaMinEdges: [], queue: [], stack: [], processedSet: [],
+      distances: {}, parents: {}, discoveryTimes: {}, finishTimes: {}, edgeClassifications: {}, mstEdges: [], queue: [], stack: [], processedSet: [],
       currentNodeId: highlightNode || null, currentNeighborId: highlightNeighbor || null, activeEdge: null,
       hamiltonPathSubsetSize: s,
       hamiltonPathDP: JSON.parse(JSON.stringify(currentDP)),

@@ -523,6 +523,171 @@ export class MaxHeapManager {
     }
 }
 
+// --- Min Heap Logic ---
+
+export class MinHeapManager {
+    heap: { val: number, id: string }[] = [];
+
+    get root(): TreeNode | null {
+        return this.getTreeFromHeap();
+    }
+
+    private getTreeFromHeap(highlightIdx?: number, highlightType: TreeNode['highlight'] = 'search'): TreeNode | null {
+        if (this.heap.length === 0) return null;
+
+        const nodes: TreeNode[] = this.heap.map((item, i) => ({
+            id: item.id,
+            keys: [item.val],
+            children: [],
+            x: 0,
+            y: 0,
+            highlight: i === highlightIdx ? highlightType : undefined
+        }));
+
+        nodes.forEach((node, i) => {
+            const left = 2 * i + 1;
+            const right = 2 * i + 2;
+            if (left < nodes.length) node.children[0] = nodes[left];
+            if (right < nodes.length) node.children[1] = nodes[right];
+        });
+
+        return nodes[0];
+    }
+
+    public insert(key: number): TreeStep[] {
+        const steps: TreeStep[] = [];
+
+        // 1. Add to end
+        this.heap.push({ val: key, id: generateId() });
+        let curr = this.heap.length - 1;
+        steps.push({
+            root: this.getTreeFromHeap(curr, 'insert'),
+            description: `Inserted ${key} at the end (index ${curr + 1}).`,
+            highlightKey: key
+        });
+
+        // 2. Sift Up
+        while (curr > 0) {
+            const parent = Math.floor((curr - 1) / 2);
+
+            steps.push({
+                root: this.getTreeFromHeap(curr, 'search'),
+                description: `Compare element ${this.heap[curr].val} with parent ${this.heap[parent].val}.`,
+                highlightKey: key
+            });
+
+            if (this.heap[curr].val < this.heap[parent].val) {
+                [this.heap[curr], this.heap[parent]] = [this.heap[parent], this.heap[curr]];
+                steps.push({
+                    root: this.getTreeFromHeap(parent, 'match'),
+                    description: `Child is smaller. Swap!`,
+                    highlightKey: key
+                });
+                curr = parent;
+            } else {
+                steps.push({
+                    root: this.getTreeFromHeap(curr, 'match'),
+                    description: `Parent is smaller (or equal). Position correct.`,
+                    highlightKey: key
+                });
+                break;
+            }
+        }
+
+        steps.push({ root: this.getTreeFromHeap(), description: 'Insertion Complete.' });
+        return steps;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    public delete(_key: number): TreeStep[] {
+        return this.extractMin();
+    }
+
+    public extractMin(): TreeStep[] {
+        const steps: TreeStep[] = [];
+        if (this.heap.length === 0) return [{ root: null, description: 'Heap is empty.' }];
+
+        const min = this.heap[0].val;
+        const last = this.heap[this.heap.length - 1];
+
+        steps.push({ root: this.getTreeFromHeap(0, 'delete'), description: `Min element is ${min}.` });
+
+        if (this.heap.length === 1) {
+            this.heap.pop();
+            steps.push({ root: null, description: 'Removed last element.' });
+            return steps;
+        }
+
+        // Swap root and last
+        [this.heap[0], this.heap[this.heap.length - 1]] = [this.heap[this.heap.length - 1], this.heap[0]];
+
+        steps.push({
+            root: this.getTreeFromHeap(this.heap.length - 1, 'delete'),
+            description: `Swapped root with last element.`
+        });
+
+        // Pop last
+        this.heap.pop();
+
+        steps.push({
+            root: this.getTreeFromHeap(0, 'insert'),
+            description: `Removed min ${min}. New root is ${last.val}. Sifting down...`
+        });
+
+        // Sift Down
+        let curr = 0;
+        const n = this.heap.length;
+
+        while (true) {
+            let smallest = curr;
+            const left = 2 * curr + 1;
+            const right = 2 * curr + 2;
+
+            steps.push({
+                root: this.getTreeFromHeap(curr, 'search'),
+                description: `Checking node ${this.heap[curr].val} against children.`
+            });
+
+            if (left < n && this.heap[left].val < this.heap[smallest].val) {
+                smallest = left;
+            }
+            if (right < n && this.heap[right].val < this.heap[smallest].val) {
+                smallest = right;
+            }
+
+            if (smallest !== curr) {
+                const childVal = this.heap[smallest].val;
+                [this.heap[curr], this.heap[smallest]] = [this.heap[smallest], this.heap[curr]];
+
+                steps.push({
+                    root: this.getTreeFromHeap(smallest, 'match'),
+                    description: `Child ${childVal} is smaller. Swapped.`
+                });
+
+                curr = smallest;
+            } else {
+                steps.push({ root: this.getTreeFromHeap(), description: 'Heap property satisfied.' });
+                break;
+            }
+        }
+
+        return steps;
+    }
+
+    public search(key: number): TreeStep[] {
+        const steps: TreeStep[] = [];
+        for (let i = 0; i < this.heap.length; i++) {
+            steps.push({ root: this.getTreeFromHeap(i, 'search'), description: `Checking index ${i}: ${this.heap[i].val}` });
+            if (this.heap[i].val === key) {
+                steps.push({ root: this.getTreeFromHeap(i, 'match'), description: `Found ${key}!` });
+                return steps;
+            }
+        }
+        steps.push({ root: this.getTreeFromHeap(), description: `${key} not found.` });
+        return steps;
+    }
+}
+
 // --- 2-3 Tree Logic (Leaf Oriented) ---
 
 export class TwoThreeManager {

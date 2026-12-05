@@ -1,6 +1,6 @@
 
 import React, { useRef, useEffect, useMemo } from 'react';
-import { AlgorithmStep, AlgorithmType, DFSMode, Graph } from '@/types/graph';
+import { AlgorithmStep, AlgorithmType, DFSMode, KruskalMode, KruskalUFType, Graph } from '@/types/graph';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Infinity as InfinityIcon } from 'lucide-react';
 import { useAlgorithmsTheme } from '@/context/AlgorithmsThemeContext';
@@ -11,6 +11,8 @@ interface DataPanelProps {
   algorithm: AlgorithmType;
   graph: Graph;
   dfsMode?: DFSMode;
+  kruskalMode?: KruskalMode;
+  kruskalUFType?: KruskalUFType;
 }
 
 // --- INTERNAL COMPONENT: SEARCH TREE VISUALIZER ---
@@ -33,19 +35,41 @@ const SearchTreeVisualizer: React.FC<{ step: AlgorithmStep; algorithm: Algorithm
         } else if (algorithm === AlgorithmType.DFS) {
             step.processedSet.forEach(id => validNodes.add(id));
             Object.keys(step.discoveryTimes).forEach(id => validNodes.add(id));
+        } else if (algorithm === AlgorithmType.PRIM) {
+            step.processedSet.forEach(id => validNodes.add(id));
+            step.mstEdges.forEach(e => {
+                validNodes.add(e.source);
+                validNodes.add(e.target);
+            });
         }
 
         // Build hierarchy
-        validNodes.forEach(nodeId => {
-            const parent = step.parents[nodeId];
-            if (parent && validNodes.has(parent)) {
-                if (!childrenMap[parent]) childrenMap[parent] = [];
-                childrenMap[parent].push(nodeId);
-            } else {
-                // It's a root if it has no parent (or parent not in valid set yet)
-                roots.push(nodeId);
-            }
-        });
+        if (algorithm === AlgorithmType.PRIM) {
+            const hasParent = new Set<string>();
+            step.mstEdges.forEach(e => {
+                if (!childrenMap[e.source]) childrenMap[e.source] = [];
+                if (!childrenMap[e.source].includes(e.target)) {
+                    childrenMap[e.source].push(e.target);
+                }
+                hasParent.add(e.target);
+            });
+            validNodes.forEach(nodeId => {
+                if (!hasParent.has(nodeId)) {
+                    roots.push(nodeId);
+                }
+            });
+        } else {
+            validNodes.forEach(nodeId => {
+                const parent = step.parents[nodeId];
+                if (parent && validNodes.has(parent)) {
+                    if (!childrenMap[parent]) childrenMap[parent] = [];
+                    childrenMap[parent].push(nodeId);
+                } else {
+                    // It's a root if it has no parent (or parent not in valid set yet)
+                    roots.push(nodeId);
+                }
+            });
+        }
 
         // Sort for deterministic layout
         roots.sort();
@@ -89,7 +113,7 @@ const SearchTreeVisualizer: React.FC<{ step: AlgorithmStep; algorithm: Algorithm
         });
 
         return { nodes, links, width: leafCounter };
-    }, [step.parents, step.distances, step.discoveryTimes, step.processedSet, algorithm]);
+    }, [step.parents, step.distances, step.discoveryTimes, step.processedSet, step.mstEdges, algorithm]);
 
     if (treeData.nodes.length === 0) {
         return <div className={clsx("h-full flex items-center justify-center text-sm italic", isLight ? "text-slate-400" : "text-slate-600")}>Tree Empty</div>;
@@ -180,11 +204,470 @@ const SearchTreeVisualizer: React.FC<{ step: AlgorithmStep; algorithm: Algorithm
 };
 
 
-const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode = 'TIMESTAMPS' }) => {
+// --- INTERNAL COMPONENT: UNION-FIND FOREST (TREES) VISUALIZER ---
+const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) => {
+    const { isLight } = useAlgorithmsTheme();
+
+    const forestData = useMemo(() => {
+        const nodeIds = Object.keys(step.parents).sort();
+        const nodes: { id: string; x: number; y: number; isRoot: boolean; size?: number }[] = [];
+        const links: { child: string; parent: string }[] = [];
+        const childrenMap: Record<string, string[]> = {};
+        const roots: string[] = [];
+
+        nodeIds.forEach(id => {
+            const p = step.parents[id];
+            if (!p || p === id) {
+                roots.push(id);
+            } else {
+                if (!childrenMap[p]) childrenMap[p] = [];
+                childrenMap[p].push(id);
+            }
+        });
+
+        roots.sort();
+        Object.values(childrenMap).forEach(list => list.sort());
+
+        let leafCounter = 0;
+        const traverse = (u: string, depth: number): { minX: number; maxX: number } => {
+            const myChildren = childrenMap[u] || [];
+            if (myChildren.length === 0) {
+                const x = leafCounter++;
+                nodes.push({ id: u, x, y: depth, isRoot: depth === 0, size: step.unionFindSizes?.[u] });
+                return { minX: x, maxX: x };
+            }
+            let minC = Infinity;
+            let maxC = -Infinity;
+            myChildren.forEach(v => {
+                const { minX, maxX } = traverse(v, depth + 1);
+                minC = Math.min(minC, minX);
+                maxC = Math.max(maxC, maxX);
+            });
+            const myX = (minC + maxC) / 2;
+            nodes.push({ id: u, x: myX, y: depth, isRoot: depth === 0, size: step.unionFindSizes?.[u] });
+            myChildren.forEach(v => links.push({ child: v, parent: u }));
+            return { minX: minC, maxX: maxC };
+        };
+
+        roots.forEach((root, idx) => {
+            traverse(root, 0);
+            if (idx < roots.length - 1) leafCounter += 0.35;
+        });
+
+        return { nodes, links, width: Math.max(leafCounter, 1) };
+    }, [step.parents, step.unionFindSizes]);
+
+    if (forestData.nodes.length === 0) {
+        return (
+            <div className={clsx("h-48 flex items-center justify-center text-sm italic", isLight ? "text-slate-400" : "text-slate-600")}>
+                Not initialized yet
+            </div>
+        );
+    }
+
+    const X_SCALE = 48;
+    const Y_SCALE = 62;
+    const RADIUS = 15;
+    const PADDING_X = 32;
+    const PADDING_Y = 46;
+
+    const totalNodes = forestData.nodes.length;
+    const maxDepth = Math.max(...forestData.nodes.map(n => n.y), 0);
+    // Keep SVG width fixed for the forest size so trees glide smoothly toward center without layout jumps
+    const svgWidth = Math.max(480, Math.max(totalNodes - 1, 1) * 1.35 * X_SCALE + PADDING_X * 2 + 20);
+    const svgHeight = Math.max(220, maxDepth * Y_SCALE + PADDING_Y * 2 + 12);
+
+    const minX = Math.min(...forestData.nodes.map(n => n.x));
+    const maxX = Math.max(...forestData.nodes.map(n => n.x));
+    const currentSpanPx = (maxX - minX) * X_SCALE;
+    const offsetX = (svgWidth - currentSpanPx) / 2 - minX * X_SCALE;
+
+    const moveTransition = { duration: 0.85, ease: [0.22, 1, 0.36, 1] as const };
+
+    const hl = step.unionFindHighlight;
+    const hlNodes = hl?.nodes || [];
+
+    const getPos = (id: string) => {
+        const n = forestData.nodes.find(node => node.id === id);
+        return n ? { x: offsetX + n.x * X_SCALE, y: PADDING_Y + n.y * Y_SCALE } : null;
+    };
+
+    const sortedNodes = [...forestData.nodes].sort((a, b) => a.id.localeCompare(b.id));
+    const sortedLinks = [...forestData.links].sort((a, b) =>
+        `${a.child}-${a.parent}`.localeCompare(`${b.child}-${b.parent}`)
+    );
+
+    return (
+        <div className="flex flex-col h-full">
+            <div className="overflow-auto flex-1 p-2">
+                <svg width={svgWidth} height={svgHeight} className="block mx-auto overflow-visible">
+                    <defs>
+                        <marker id="uf-arrow-default" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                            <polygon points="0 0, 8 3, 0 6" fill={isLight ? '#475569' : '#94a3b8'} />
+                        </marker>
+                        <marker id="uf-arrow-find" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                            <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
+                        </marker>
+                        <marker id="uf-arrow-union" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                            <polygon points="0 0, 8 3, 0 6" fill={isLight ? '#2563eb' : '#60a5fa'} />
+                        </marker>
+                    </defs>
+
+                    <g>
+                        {/* Upward Child -> Parent Arrows (smoothly animated in lockstep with nodes) */}
+                        <AnimatePresence initial={false}>
+                            {sortedLinks.map(link => {
+                                const childPos = getPos(link.child);
+                                const parentPos = getPos(link.parent);
+                                if (!childPos || !parentPos) return null;
+
+                                const dx = parentPos.x - childPos.x;
+                                const dy = parentPos.y - childPos.y;
+                                const len = Math.hypot(dx, dy) || 1;
+                                const ux = dx / len;
+                                const uy = dy / len;
+
+                                const x1 = childPos.x + ux * RADIUS;
+                                const y1 = childPos.y + uy * RADIUS;
+                                const x2 = parentPos.x - ux * (RADIUS + 2);
+                                const y2 = parentPos.y - uy * (RADIUS + 2);
+
+                                const isFindEdge = hl?.type === 'find' && hlNodes.includes(link.child) && hlNodes.includes(link.parent);
+                                const isNewUnionEdge = hl?.type === 'union' && hlNodes[0] === link.child && hlNodes[1] === link.parent;
+
+                                const stroke = isNewUnionEdge
+                                    ? (isLight ? '#2563eb' : '#60a5fa')
+                                    : isFindEdge
+                                        ? '#f59e0b'
+                                        : (isLight ? '#475569' : '#94a3b8');
+                                const marker = isNewUnionEdge
+                                    ? 'url(#uf-arrow-union)'
+                                    : isFindEdge
+                                        ? 'url(#uf-arrow-find)'
+                                        : 'url(#uf-arrow-default)';
+
+                                return (
+                                    <motion.line
+                                        key={`uf-link-${link.child}-${link.parent}`}
+                                        initial={
+                                            isNewUnionEdge
+                                                ? { opacity: 0, x1, y1, x2: x1, y2: y1 }
+                                                : { opacity: 0, x1, y1, x2, y2 }
+                                        }
+                                        animate={{
+                                            opacity: 1,
+                                            x1,
+                                            y1,
+                                            x2,
+                                            y2,
+                                            stroke,
+                                            strokeWidth: isFindEdge || isNewUnionEdge ? 2.75 : 2,
+                                        }}
+                                        exit={{ opacity: 0, transition: { duration: 0.2 } }}
+                                        transition={
+                                            isNewUnionEdge
+                                                ? {
+                                                    delay: 0.85,
+                                                    duration: 0.45,
+                                                    ease: 'easeOut',
+                                                    opacity: { delay: 0.85, duration: 0.15 },
+                                                }
+                                                : moveTransition
+                                        }
+                                        markerEnd={marker}
+                                    />
+                                );
+                            })}
+                        </AnimatePresence>
+
+                        {/* Nodes (stable DOM order + smooth continuous position glide) */}
+                        {sortedNodes.map(node => {
+                            const isHl = hlNodes.includes(node.id);
+                            let fill = isLight ? '#ffffff' : '#1e293b';
+                            let stroke = node.isRoot ? (isLight ? '#4f46e5' : '#818cf8') : (isLight ? '#94a3b8' : '#64748b');
+                            let textClass = isLight ? 'fill-slate-900' : 'fill-slate-100';
+
+                            if (isHl) {
+                                if (hl?.type === 'find') {
+                                    fill = isLight ? '#fef3c7' : '#d97706';
+                                    stroke = '#f59e0b';
+                                    textClass = isLight ? 'fill-amber-950' : 'fill-white';
+                                } else if (hl?.type === 'same') {
+                                    fill = isLight ? '#fee2e2' : '#dc2626';
+                                    stroke = '#ef4444';
+                                    textClass = isLight ? 'fill-red-950' : 'fill-white';
+                                } else if (hl?.type === 'different' || hl?.type === 'union') {
+                                    fill = isLight ? '#d1fae5' : '#059669';
+                                    stroke = '#10b981';
+                                    textClass = isLight ? 'fill-emerald-950' : 'fill-white';
+                                } else if (hl?.type === 'compare') {
+                                    fill = isLight ? '#dbeafe' : '#2563eb';
+                                    stroke = '#3b82f6';
+                                    textClass = isLight ? 'fill-blue-950' : 'fill-white';
+                                }
+                            }
+
+                            const cx = offsetX + node.x * X_SCALE;
+                            const cy = PADDING_Y + node.y * Y_SCALE;
+
+                            return (
+                                <motion.g
+                                    key={node.id}
+                                    initial={false}
+                                    animate={{ x: cx, y: cy }}
+                                    transition={moveTransition}
+                                >
+                                    <motion.g
+                                        initial={false}
+                                        animate={{
+                                            opacity: node.isRoot && node.size !== undefined ? 1 : 0,
+                                            scale: node.isRoot && node.size !== undefined ? 1 : 0.6,
+                                        }}
+                                        transition={{ duration: 0.3 }}
+                                        style={{ pointerEvents: 'none' }}
+                                    >
+                                        <g transform="translate(0, -24)">
+                                            <rect
+                                                x="-16"
+                                                y="-9"
+                                                width="32"
+                                                height="15"
+                                                rx="4"
+                                                fill={isLight ? '#eef2ff' : '#312e81'}
+                                                stroke={isLight ? '#a5b4fc' : '#6366f1'}
+                                                strokeWidth="1"
+                                            />
+                                            <text
+                                                textAnchor="middle"
+                                                dy="1.5"
+                                                className={clsx('text-[9px] font-mono font-bold pointer-events-none', isLight ? 'fill-indigo-900' : 'fill-indigo-200')}
+                                            >
+                                                sz:{node.size ?? 1}
+                                            </text>
+                                        </g>
+                                    </motion.g>
+                                    <motion.circle
+                                        r={RADIUS}
+                                        initial={false}
+                                        animate={{
+                                            fill,
+                                            stroke,
+                                            strokeWidth: isHl || node.isRoot ? 2.5 : 2,
+                                        }}
+                                        transition={{ duration: 0.3 }}
+                                    />
+                                    <text
+                                        dy=".35em"
+                                        textAnchor="middle"
+                                        className={clsx('text-[11px] font-bold pointer-events-none', textClass)}
+                                    >
+                                        {node.id}
+                                    </text>
+                                </motion.g>
+                            );
+                        })}
+                    </g>
+                </svg>
+            </div>
+
+            {/* Compact parent[] array strip */}
+            <div className={clsx('px-3 py-2 border-t flex items-center gap-2 overflow-x-auto shrink-0', isLight ? 'bg-slate-100 border-slate-200' : 'bg-slate-900/60 border-slate-700/70')}>
+                <span className={clsx('text-[10px] font-mono uppercase tracking-wider shrink-0', isLight ? 'text-slate-600 font-bold' : 'text-slate-500')}>
+                    parent[·]:
+                </span>
+                <div className="flex items-center">
+                    {Object.keys(step.parents).sort().map((id, idx) => {
+                        const isHl = hlNodes.includes(id);
+                        return (
+                            <div key={id} className="flex flex-col items-center">
+                                <div className={clsx(
+                                    'w-7 h-6 flex items-center justify-center text-[11px] font-mono font-bold border',
+                                    idx > 0 && '-ml-px',
+                                    isHl
+                                        ? (isLight ? 'bg-amber-100 border-amber-500 text-amber-950 z-10' : 'bg-amber-500/30 border-amber-400 text-amber-100 z-10')
+                                        : (isLight ? 'bg-white border-slate-300 text-slate-900' : 'bg-slate-800 border-slate-600 text-slate-200')
+                                )}>
+                                    {step.parents[id]}
+                                </div>
+                                <span className={clsx('text-[9px] font-mono mt-0.5', isLight ? 'text-slate-600 font-semibold' : 'text-slate-500')}>
+                                    {id}
+                                </span>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// --- INTERNAL COMPONENT: UNION-FIND ARRAY S[·] & DOUBLY LINKED LISTS VISUALIZER ---
+const UnionFindArrayListsVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) => {
+    const { isLight } = useAlgorithmsTheme();
+    const arrayS = step.unionFindArrayS || {};
+    const lists = step.unionFindMembers || {};
+    const nodeIds = Object.keys(arrayS).sort();
+    const setIds = Object.keys(lists).sort((a, b) => {
+        const na = parseInt(a.replace('S', ''), 10) || 0;
+        const nb = parseInt(b.replace('S', ''), 10) || 0;
+        return na - nb;
+    });
+
+    const hl = step.unionFindHighlight;
+    const hlNodes = hl?.nodes || [];
+    const hlSets = hl?.sets || [];
+
+    const renderSetLabel = (setId: string) => {
+        const num = setId.replace('S', '');
+        return (
+            <span>
+                S<sub className="text-[0.72em] leading-none">{num}</sub>
+            </span>
+        );
+    };
+
+    if (nodeIds.length === 0) {
+        return (
+            <div className={clsx("h-48 flex items-center justify-center text-sm italic", isLight ? "text-slate-400" : "text-slate-600")}>
+                Not initialized yet
+            </div>
+        );
+    }
+
+    const getHighlightClass = (isActive: boolean, role: 'cell' | 'set' | 'elem') => {
+        if (!isActive) {
+            if (role === 'set') {
+                return isLight
+                    ? 'bg-indigo-50 border-indigo-400 text-indigo-950'
+                    : 'bg-indigo-900/40 border-indigo-500/60 text-indigo-200';
+            }
+            return isLight
+                ? 'bg-white border-slate-300 text-slate-900'
+                : 'bg-slate-800 border-slate-600 text-slate-200';
+        }
+        if (hl?.type === 'find') {
+            return isLight
+                ? 'bg-amber-100 border-amber-500 text-amber-950 ring-1 ring-amber-400 z-10'
+                : 'bg-amber-500/30 border-amber-400 text-amber-100 ring-1 ring-amber-400 z-10';
+        }
+        if (hl?.type === 'same') {
+            return isLight
+                ? 'bg-red-100 border-red-500 text-red-950 ring-1 ring-red-400 z-10'
+                : 'bg-red-500/30 border-red-400 text-red-100 ring-1 ring-red-400 z-10';
+        }
+        if (hl?.type === 'update') {
+            return isLight
+                ? 'bg-orange-100 border-orange-500 text-orange-950 ring-2 ring-orange-400/60 z-10'
+                : 'bg-orange-500/35 border-orange-400 text-orange-100 ring-2 ring-orange-400/60 z-10';
+        }
+        if (hl?.type === 'compare') {
+            return isLight
+                ? 'bg-blue-100 border-blue-500 text-blue-950 ring-1 ring-blue-400 z-10'
+                : 'bg-blue-500/30 border-blue-400 text-blue-100 ring-1 ring-blue-400 z-10';
+        }
+        return isLight
+            ? 'bg-emerald-100 border-emerald-600 text-emerald-950 ring-1 ring-emerald-400 z-10'
+            : 'bg-emerald-500/30 border-emerald-400 text-emerald-100 ring-1 ring-emerald-400 z-10';
+    };
+
+    return (
+        <div className="p-4 flex flex-col gap-5 overflow-auto">
+            {/* Array S[·] (matches script Figure 12.6.2 right) */}
+            <div className="flex flex-col items-center gap-1.5">
+                <div className={clsx('text-xs font-mono font-bold', isLight ? 'text-slate-800' : 'text-slate-300')}>
+                    Array S[·]
+                </div>
+                <div className="flex items-center overflow-x-auto max-w-full pb-1">
+                    {nodeIds.map((nodeId, idx) => {
+                        const setId = arrayS[nodeId];
+                        const isNodeHl = hlNodes.includes(nodeId);
+                        return (
+                            <div key={nodeId} className="flex flex-col items-center shrink-0">
+                                <div
+                                    className={clsx(
+                                        'w-10 h-9 flex items-center justify-center font-mono text-xs font-bold border-2 transition-colors duration-200',
+                                        idx > 0 && '-ml-[2px]',
+                                        getHighlightClass(isNodeHl, 'cell')
+                                    )}
+                                >
+                                    {renderSetLabel(setId)}
+                                </div>
+                                <span className={clsx('text-[11px] font-mono mt-1', isNodeHl ? (isLight ? 'text-indigo-700 font-extrabold' : 'text-amber-300 font-bold') : (isLight ? 'text-slate-600 font-semibold' : 'text-slate-400'))}>
+                                    {nodeId}
+                                </span>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Doubly Linked Lists L[S_k] (matches script Figure 12.6.2 left) */}
+            <div className={clsx('pt-4 border-t flex flex-col gap-2', isLight ? 'border-slate-200' : 'border-slate-700/60')}>
+                <div className={clsx('text-xs font-mono font-bold mb-1', isLight ? 'text-slate-800' : 'text-slate-300')}>
+                    Doubly Linked Lists L[S<sub className="text-[0.72em]">k</sub>]
+                </div>
+                <div className="flex flex-col gap-2">
+                    {setIds.map(setId => {
+                        const members = lists[setId] || [];
+                        const isSetHl = hlSets.includes(setId);
+                        return (
+                            <div key={setId} className="flex items-center gap-0 overflow-x-auto pb-0.5">
+                                {/* Set header node [S_k] */}
+                                <div
+                                    className={clsx(
+                                        'w-10 h-8 flex items-center justify-center font-mono text-xs font-extrabold border-2 rounded shrink-0 transition-colors duration-200',
+                                        getHighlightClass(isSetHl, 'set')
+                                    )}
+                                >
+                                    {renderSetLabel(setId)}
+                                </div>
+
+                                {/* Head pointer arrow → */}
+                                <svg width="24" height="16" className="shrink-0">
+                                    <line x1="2" y1="8" x2="18" y2="8" stroke={isLight ? '#475569' : '#94a3b8'} strokeWidth="1.5" />
+                                    <polygon points="17,4.5 23,8 17,11.5" fill={isLight ? '#475569' : '#94a3b8'} />
+                                </svg>
+
+                                {/* Doubly linked element boxes [x] ⇄ [y] */}
+                                {members.map((el, mIdx) => {
+                                    const isElHl = hlNodes.includes(el);
+                                    return (
+                                        <React.Fragment key={el}>
+                                            <div
+                                                className={clsx(
+                                                    'w-9 h-8 flex items-center justify-center font-mono text-xs font-bold border-2 rounded shrink-0 transition-colors duration-200',
+                                                    getHighlightClass(isElHl, 'elem')
+                                                )}
+                                            >
+                                                {el}
+                                            </div>
+                                            {mIdx < members.length - 1 && (
+                                                <svg width="26" height="18" className="shrink-0">
+                                                    {/* Top right arrow */}
+                                                    <line x1="2" y1="6" x2="20" y2="6" stroke={isLight ? '#475569' : '#94a3b8'} strokeWidth="1.4" />
+                                                    <polygon points="19,3.5 24,6 19,8.5" fill={isLight ? '#475569' : '#94a3b8'} />
+                                                    {/* Bottom left arrow */}
+                                                    <line x1="24" y1="12" x2="6" y2="12" stroke={isLight ? '#475569' : '#94a3b8'} strokeWidth="1.4" />
+                                                    <polygon points="7,9.5 2,12 7,14.5" fill={isLight ? '#475569' : '#94a3b8'} />
+                                                </svg>
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
+const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode = 'TIMESTAMPS', kruskalMode = 'HIGH_LEVEL', kruskalUFType = 'TREES' }) => {
   const { isLight } = useAlgorithmsTheme();
   const listRef = useRef<HTMLDivElement>(null);
   const rightPanelRef = useRef<HTMLDivElement>(null);
-  const activeComponentRef = useRef<HTMLDivElement>(null);
   
   // Refs for Kruskal's sorted list
   const sortedListRef = useRef<HTMLDivElement>(null);
@@ -211,19 +694,6 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
         }, 50);
     }
 
-    // 4. Boruvka Right Panel Scrolling (Active Component)
-    if (algorithm === AlgorithmType.BORUVKA && rightPanelRef.current) {
-        setTimeout(() => {
-            if (activeComponentRef.current && rightPanelRef.current) {
-                const container = rightPanelRef.current;
-                const element = activeComponentRef.current;
-                // Scroll active component to the very top
-                const topPos = element.offsetTop;
-                container.scrollTo({ top: topPos, behavior: 'smooth' });
-            }
-        }, 50);
-    }
-
   }, [step.stepId, algorithm]); 
 
   // Calculate Level Sets for BFS
@@ -238,9 +708,9 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
     });
   }
   
-  // Calculate Components for Kruskal/Boruvka (Disjoint Sets)
+  // Calculate Components for Kruskal (Disjoint Sets)
   const componentSets: Record<string, string[]> = {};
-  if (algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.BORUVKA) {
+  if (algorithm === AlgorithmType.KRUSKAL) {
       const findRoot = (node: string, parents: Record<string, string | null>): string => {
           let curr = node;
           let p = parents[curr];
@@ -272,8 +742,8 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
 
   const getLeftPanelTitle = () => {
     if (algorithm === AlgorithmType.DFS) return 'Recursion Stack';
-    if (algorithm === AlgorithmType.DIJKSTRA) return 'Priority Queue (Q) / Min-Heap';
-    if (algorithm === AlgorithmType.PRIM || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.BORUVKA) return 'MST EDGES (F)';
+    if (algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.PRIM) return 'Priority Queue (Q) / Min-Heap';
+    if (algorithm === AlgorithmType.KRUSKAL) return 'MST EDGES (F)';
     if (algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD) return 'Current Tour (W)';
     return 'Queue (Q)';
   }
@@ -282,7 +752,6 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
       if (algorithm === AlgorithmType.BFS) return 'Level Sets';
       if (algorithm === AlgorithmType.PRIM) return 'MST NODES (S)';
       if (algorithm === AlgorithmType.KRUSKAL) return 'Connected Components';
-      if (algorithm === AlgorithmType.BORUVKA) return 'Components & Min Edges';
       if (algorithm === AlgorithmType.DFS) return 'Visited';
       if (algorithm === AlgorithmType.DIJKSTRA) return 'Finalized Nodes (S)';
       return 'Visited / Processed';
@@ -331,42 +800,15 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
   const isMinEdgeCut = algorithm === AlgorithmType.MINIMUM_EDGE_CUT;
   const isColoringAlgorithm = isGreedyColoring || isSmallestLastColoring;
   
-  const isDijkstra = algorithm === AlgorithmType.DIJKSTRA;
-  const topSectionClass = isBellman ? 'flex' : (isKruskal ? 'grid grid-cols-3 gap-4' : (isEuler || isGreedyMatching || isHopcroftKarp || isColoringAlgorithm || isFordFulkerson || isLongPath || isHamiltonPath || isMinEdgeCut ? 'flex flex-col gap-4' : (isDijkstra ? 'grid grid-cols-[1.45fr_0.55fr] gap-4' : 'grid grid-cols-2 gap-4')));
-
-  // --- BORUVKA SCROLL TARGET LOGIC ---
-  let boruvkaScrollTargetRoot: string | null = null;
-  if (algorithm === AlgorithmType.BORUVKA) {
-    const roots = Object.keys(componentSets).sort();
-    const activeRoots: string[] = [];
-
-    roots.forEach(root => {
-        const minEdgeEntry = step.boruvkaMinEdges?.find(entry => entry.root === root);
-        const isQueueActive = step.queue.some(q => componentSets[root].includes(q.nodeId));
-        const isEdgeActive = step.activeEdge && minEdgeEntry && (
-            (step.activeEdge.source === minEdgeEntry.edge.source && step.activeEdge.target === minEdgeEntry.edge.target) ||
-            (step.activeEdge.source === minEdgeEntry.edge.target && step.activeEdge.target === minEdgeEntry.edge.source)
-        );
-        if (isQueueActive || isEdgeActive) {
-            activeRoots.push(root);
-        }
-    });
-
-    if (activeRoots.length > 0) {
-        if (step.lineNumber === 6) {
-            boruvkaScrollTargetRoot = activeRoots[0];
-        } 
-        else {
-            boruvkaScrollTargetRoot = activeRoots[activeRoots.length - 1];
-        }
-    }
-  }
+  const isMinHeapAlgo = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.PRIM;
+  const isKruskalHighLevel = isKruskal && kruskalMode === 'HIGH_LEVEL';
+  const topSectionClass = isBellman ? 'flex' : (isKruskalHighLevel ? 'grid grid-cols-3 gap-4' : (isEuler || isGreedyMatching || isHopcroftKarp || isColoringAlgorithm || isFordFulkerson || isLongPath || isHamiltonPath || isMinEdgeCut ? 'flex flex-col gap-4' : (isMinHeapAlgo ? 'grid grid-cols-[1.45fr_0.55fr] gap-4' : 'grid grid-cols-2 gap-4')));
 
   return (
     <div className="flex flex-col gap-4">
       
       {/* --- TOP SECTION: STRUCTURES --- */}
-      <div className={`${(algorithm === AlgorithmType.TARJAN || isBellman) ? 'hidden' : (isHopcroftKarp || isFordFulkerson || isLongPath || isHamiltonPath || isMinEdgeCut ? 'h-auto' : (isDijkstra ? 'h-72' : 'h-64'))} ${topSectionClass}`}>
+      <div className={`${(algorithm === AlgorithmType.TARJAN || isBellman) ? 'hidden' : (isHopcroftKarp || isFordFulkerson || isLongPath || isHamiltonPath || isMinEdgeCut ? 'h-auto' : (isMinHeapAlgo ? 'h-72' : 'h-64'))} ${topSectionClass}`}>
         
         {/* GRAPH COLORING: NODE ORDER PANEL (Replaces standard Queue/Visited panels) */}
         {(algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING) ? (
@@ -1125,7 +1567,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                 <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-purple-400 uppercase tracking-wider">
                   {getLeftPanelTitle()}
                 </div>
-                {algorithm === AlgorithmType.DIJKSTRA ? (
+                {isMinHeapAlgo ? (
                   <div className="flex-1 flex flex-col overflow-hidden">
                     {step.queue.length === 0 ? (
                       <div className="text-slate-600 text-center text-xs py-4 italic flex-1 flex items-center justify-center">
@@ -1134,10 +1576,11 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                     ) : (
                       (() => {
                         const maxLevel = Math.floor(Math.log2(step.queue.length));
-                        const PADDING_PCT = 7;
+                        const isEdgeHeap = step.queue.some(item => !!item.edge || !!item.label);
+                        const PADDING_PCT = maxLevel >= 4 ? 4 : 7;
                         const usableWidth = 100 - 2 * PADDING_PCT;
-                        const topY = maxLevel >= 3 ? 22 : 28;
-                        const levelGap = maxLevel >= 3 ? 42 : maxLevel === 2 ? 52 : 58;
+                        const topY = maxLevel >= 4 ? 18 : maxLevel >= 3 ? 22 : 28;
+                        const levelGap = maxLevel >= 4 ? 38 : maxLevel >= 3 ? 42 : maxLevel === 2 ? 52 : 58;
 
                         const getHighlightStyle = (nodeId: string) => {
                           const isHighlighted = step.heapHighlights?.nodeIds.includes(nodeId);
@@ -1205,7 +1648,8 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
 
                         return (
                           <>
-                            <div className="relative flex-1 w-full overflow-hidden">
+                            <div className="relative flex-1 w-full overflow-x-auto overflow-y-hidden">
+                              <div className="relative h-full" style={{ minWidth: maxLevel >= 4 ? (isEdgeHeap ? '680px' : '560px') : '100%' }}>
                               <svg className="absolute inset-0 w-full h-full pointer-events-none">
                                 {nodes.map(node => {
                                   const leftChildIdx = 2 * node.idx + 1;
@@ -1269,18 +1713,22 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                                       transform: `translate(-50%, -50%) scale(${node.isHighlighted ? 1.12 : 1})`,
                                     }}
                                     className={clsx(
-                                      'absolute w-9 h-9 rounded-full flex flex-col items-center justify-center border-2 shadow-sm select-none z-10 transition-all duration-300 ease-in-out',
+                                      'absolute rounded-full flex flex-col items-center justify-center border-2 shadow-sm select-none z-10 transition-all duration-300 ease-in-out',
+                                      isEdgeHeap ? (maxLevel >= 4 ? 'w-10 h-8 px-1' : 'w-11 h-9 px-1') : 'w-9 h-9',
                                       node.bgClass,
                                       node.borderClass,
                                       node.textClass
                                     )}
                                   >
-                                    <span className="text-[11px] font-extrabold leading-none">{node.nodeId}</span>
+                                    <span className={clsx('font-extrabold leading-none', isEdgeHeap ? 'text-[9.5px]' : 'text-[11px]')}>
+                                      {node.label || node.nodeId}
+                                    </span>
                                     <span className={clsx('text-[9px] font-mono font-bold leading-none mt-0.5', node.distTextClass)}>
                                       {node.distance === Infinity ? '∞' : node.distance}
                                     </span>
                                   </div>
                                 ))}
+                              </div>
                             </div>
 
                             {/* Compact Heap Array Representation */}
@@ -1308,7 +1756,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                                     node.textClass
                                   )}
                                 >
-                                  <span className="font-extrabold">{node.nodeId}</span>
+                                  <span className="font-extrabold">{node.label || node.nodeId}</span>
                                   <span className={clsx('text-[10px]', node.distTextClass)}>
                                     ({node.distance === Infinity ? '∞' : node.distance})
                                   </span>
@@ -1342,8 +1790,8 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                       ))
                     )}
 
-                    {/* Prim / Kruskal / Boruvka MST View */}
-                    {(algorithm === AlgorithmType.PRIM || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.BORUVKA) && (
+                    {/* Kruskal MST View */}
+                    {algorithm === AlgorithmType.KRUSKAL && (
                       step.mstEdges.length === 0 ? <div className="text-slate-600 text-center text-xs py-4 italic">Empty</div> :
                       step.mstEdges.map((edge, idx) => (
                         <motion.div
@@ -1417,13 +1865,14 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                  </div>
              )}
 
-             {/* PANEL 3: Processed/Visited / Level Sets / Set S / Components */}
+             {/* PANEL 3: Processed/Visited / Level Sets / Set S / Components (hidden for Kruskal Detailed since UF visualizer replaces it) */}
+             {!(isKruskal && kruskalMode === 'DETAILED') && (
              <div className="bg-slate-800 rounded-xl border border-slate-700 flex flex-col overflow-hidden">
                <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-green-500 uppercase tracking-wider">
                  {getRightPanelTitle()}
                </div>
                <div ref={rightPanelRef} className="p-2 overflow-auto flex-1 relative">
-                 {/* ... (Existing logic for BFS/Boruvka/Kruskal/Standard panels) ... */}
+                 {/* ... (Existing logic for BFS/Kruskal/Standard panels) ... */}
                  {algorithm === AlgorithmType.BFS ? (
                    <div className="space-y-2">
                      {Object.keys(levelSets).sort((a,b) => Number(a)-Number(b)).map((distStr) => {
@@ -1442,59 +1891,6 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                        )
                      })}
                    </div>
-                 ) : algorithm === AlgorithmType.BORUVKA ? (
-                     // BORUVKA
-                     <div className="space-y-3">
-                         {Object.keys(componentSets).sort().map((root, i) => {
-                             const minEdgeEntry = step.boruvkaMinEdges?.find(entry => entry.root === root);
-                             const isQueueActive = step.queue.some(q => componentSets[root].includes(q.nodeId));
-                             const isEdgeActive = step.activeEdge && minEdgeEntry && (
-                                 (step.activeEdge.source === minEdgeEntry.edge.source && step.activeEdge.target === minEdgeEntry.edge.target) ||
-                                 (step.activeEdge.source === minEdgeEntry.edge.target && step.activeEdge.target === minEdgeEntry.edge.source)
-                             );
-
-                             const isActive = isQueueActive || isEdgeActive;
-                             const borderColor = isEdgeActive 
-                                 ? 'border-amber-500 bg-amber-900/10' 
-                                 : (isQueueActive ? 'border-purple-500 bg-purple-900/10' : 'border-slate-700/50');
-                             const labelColor = isEdgeActive
-                                 ? 'text-amber-400'
-                                 : (isQueueActive ? 'text-purple-400' : 'text-indigo-400');
-
-                             return (
-                                 <div 
-                                     key={root} 
-                                     ref={root === boruvkaScrollTargetRoot ? activeComponentRef : null}
-                                     className={`bg-slate-700/20 border rounded p-2 transition-colors ${borderColor}`}
-                                 >
-                                     <div className="flex justify-between items-start mb-2">
-                                         <div className="flex items-center gap-2">
-                                             <span className={`text-xs font-bold uppercase ${labelColor}`}>S{i+1}</span>
-                                             <span className="text-[10px] text-slate-500 font-mono">(Root: {root})</span>
-                                         </div>
-                                         {minEdgeEntry && (
-                                             <div className={`flex items-center gap-1 border px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
-                                                 isEdgeActive 
-                                                 ? 'bg-amber-500/20 border-amber-500 text-amber-200 ring-1 ring-amber-500/50' 
-                                                 : 'bg-blue-900/30 border-blue-700/30 text-blue-200'
-                                             }`}>
-                                                 <span className="text-slate-400 text-[9px] mr-1">Min:</span>
-                                                 &#123;{minEdgeEntry.edge.source}, {minEdgeEntry.edge.target}&#125; 
-                                                 <span className="text-slate-500 ml-1">w:{minEdgeEntry.edge.weight}</span>
-                                             </div>
-                                         )}
-                                     </div>
-                                     <div className="flex flex-wrap gap-1">
-                                         {componentSets[root].sort().map(node => (
-                                             <span key={node} className={`flex items-center justify-center w-5 h-5 border rounded text-[10px] font-bold ${isLight ? (isActive ? 'bg-purple-100 border-2 border-purple-500 text-purple-950 font-extrabold shadow-sm' : 'bg-indigo-100 border border-indigo-400 text-indigo-950 font-bold') : (isActive ? 'bg-purple-900/40 border-purple-500/50 text-purple-300' : 'bg-indigo-900/40 border-indigo-500/50 text-indigo-300')}`}>
-                                                 {node}
-                                             </span>
-                                         ))}
-                                     </div>
-                                 </div>
-                             );
-                         })}
-                     </div>
                  ) : algorithm === AlgorithmType.KRUSKAL ? (
                      // KRUSKAL
                      <div className="space-y-2">
@@ -1521,11 +1917,30 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                  )}
                </div>
              </div>
+             )}
            </>
          )}
       </>
     )}
       </div>
+
+      {/* --- UNION-FIND VISUALIZER (KRUSKAL DETAILED Only) --- */}
+      {isKruskal && kruskalMode === 'DETAILED' && (
+          <div className="bg-slate-800 rounded-xl border border-slate-700 flex flex-col overflow-hidden w-full min-h-[280px]">
+              <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-purple-400 uppercase tracking-wider">
+                  {kruskalUFType === 'TREES'
+                    ? 'Union-Find Structure: Trees (Forest)'
+                    : 'Union-Find Structure: Array S[·] & Doubly Linked Lists'}
+              </div>
+              <div className="flex-1 relative bg-slate-900/30">
+                  {kruskalUFType === 'TREES' ? (
+                      <UnionFindForestVisualizer step={step} />
+                  ) : (
+                      <UnionFindArrayListsVisualizer step={step} />
+                  )}
+              </div>
+          </div>
+      )}
 
       {/* --- TOPOLOGICAL SORTING PANEL (DFS TOPOLOGICAL SORT Only) --- */}
       {algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT' && (
@@ -1576,11 +1991,36 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
           </div>
       )}
 
-      {/* --- MIDDLE SECTION: SEARCH TREE (DFS/BFS/DIJKSTRA/BELLMAN-FORD Only) --- */}
-      {((algorithm === AlgorithmType.DFS && dfsMode !== 'TOPOLOGICAL_SORT') || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD) && (
+      {/* --- MST EDGES PANEL (PRIM Only) --- */}
+      {algorithm === AlgorithmType.PRIM && (
+          <div className="bg-slate-800 rounded-xl border border-slate-700 flex flex-col overflow-hidden w-full">
+              <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-amber-500 uppercase tracking-wider">
+                  MST Edges (F)
+              </div>
+              <div className="p-3 overflow-auto flex-1 font-mono text-sm">
+                  {step.mstEdges && step.mstEdges.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                          {step.mstEdges.map((edge, idx) => (
+                              <div
+                                  key={`${edge.source}-${edge.target}-${idx}`}
+                                  className={isLight ? "flex items-center gap-2 bg-amber-100 border-2 border-amber-500 px-3 py-1 rounded-lg text-amber-950 font-extrabold shadow-sm text-xs" : "flex items-center gap-2 bg-amber-900/30 border border-amber-700/50 px-3 py-1 rounded text-amber-200 text-xs"}
+                              >
+                                  <span>&#123;{edge.source}, {edge.target}&#125;</span>
+                              </div>
+                          ))}
+                      </div>
+                  ) : (
+                      <div className="text-slate-500 italic text-xs">F = ∅</div>
+                  )}
+              </div>
+          </div>
+      )}
+
+      {/* --- MIDDLE SECTION: SEARCH TREE / SPANNING TREE (DFS/BFS/DIJKSTRA/BELLMAN-FORD/PRIM Only) --- */}
+      {((algorithm === AlgorithmType.DFS && dfsMode !== 'TOPOLOGICAL_SORT') || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.PRIM) && (
           <div className="bg-slate-800 rounded-xl border border-slate-700 flex flex-col overflow-hidden h-auto min-h-[300px]">
               <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-sky-400 uppercase tracking-wider">
-                  {algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD ? 'Shortest Path Tree' : 'Search Tree'}
+                  {algorithm === AlgorithmType.PRIM ? 'Spanning Tree' : (algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD ? 'Shortest Path Tree' : 'Search Tree')}
               </div>
               <div className="flex-1 relative bg-slate-900/30">
                   <SearchTreeVisualizer step={step} algorithm={algorithm} />
@@ -1588,11 +2028,11 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
           </div>
       )}
 
-      {/* --- BOTTOM SECTION: TABLE (Hidden for Boruvka and select A&W algorithms) --- */}
-      {!(algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') && algorithm !== AlgorithmType.BORUVKA && algorithm !== AlgorithmType.EULER && algorithm !== AlgorithmType.EULER_AD && algorithm !== AlgorithmType.GREEDY_MATCHING && algorithm !== AlgorithmType.HOPCROFT_KARP && algorithm !== AlgorithmType.GREEDY_COLORING && algorithm !== AlgorithmType.SMALLEST_LAST_COLORING && algorithm !== AlgorithmType.FORD_FULKERSON && algorithm !== AlgorithmType.LONG_PATH && algorithm !== AlgorithmType.HAMILTON_PATH && algorithm !== AlgorithmType.TARJAN && algorithm !== AlgorithmType.SMALLEST_ENCLOSING_DISK && algorithm !== AlgorithmType.JARVIS_WRAP && algorithm !== AlgorithmType.LOCAL_REPAIR && algorithm !== AlgorithmType.MINIMUM_EDGE_CUT && algorithm !== AlgorithmType.FINDING_DUPLICATES_HASH && algorithm !== AlgorithmType.BLOOM_FILTER && algorithm !== AlgorithmType.FINDING_DUPLICATES_FLOYD && algorithm !== AlgorithmType.METRIC_TSP && algorithm !== AlgorithmType.METRIC_TSP_15 && (
+      {/* --- BOTTOM SECTION: TABLE (Hidden for Prim, Kruskal, and select A&W algorithms) --- */}
+      {!(algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') && algorithm !== AlgorithmType.PRIM && algorithm !== AlgorithmType.KRUSKAL && algorithm !== AlgorithmType.EULER && algorithm !== AlgorithmType.EULER_AD && algorithm !== AlgorithmType.GREEDY_MATCHING && algorithm !== AlgorithmType.HOPCROFT_KARP && algorithm !== AlgorithmType.GREEDY_COLORING && algorithm !== AlgorithmType.SMALLEST_LAST_COLORING && algorithm !== AlgorithmType.FORD_FULKERSON && algorithm !== AlgorithmType.LONG_PATH && algorithm !== AlgorithmType.HAMILTON_PATH && algorithm !== AlgorithmType.TARJAN && algorithm !== AlgorithmType.SMALLEST_ENCLOSING_DISK && algorithm !== AlgorithmType.JARVIS_WRAP && algorithm !== AlgorithmType.LOCAL_REPAIR && algorithm !== AlgorithmType.MINIMUM_EDGE_CUT && algorithm !== AlgorithmType.FINDING_DUPLICATES_HASH && algorithm !== AlgorithmType.BLOOM_FILTER && algorithm !== AlgorithmType.FINDING_DUPLICATES_FLOYD && algorithm !== AlgorithmType.METRIC_TSP && algorithm !== AlgorithmType.METRIC_TSP_15 && (
         <div className="bg-slate-800 rounded-xl border border-slate-700 flex flex-col overflow-hidden h-[26rem]">
           <div className="px-3 py-2 bg-slate-900 border-b border-slate-700 text-xs font-bold text-slate-300 uppercase tracking-wider">
-              {algorithm === AlgorithmType.DFS ? 'Tracking Table' : (algorithm === AlgorithmType.PRIM ? 'Node Status' : (algorithm === AlgorithmType.KRUSKAL ? 'Union-Find Structure' : 'Tracking Table'))}
+              Tracking Table
           </div>
           <div className="overflow-auto flex-1">
             <table className="w-full text-sm text-left text-slate-400">
@@ -1600,18 +2040,18 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                 <tr>
                   <th className="px-4 py-2">Node</th>
                   <th className={`px-4 py-2 ${(algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD) ? 'normal-case' : ''}`}>
-                    {algorithm === AlgorithmType.DFS ? 'Pre / Post' : (algorithm === AlgorithmType.BFS ? 'Distance' : (algorithm === AlgorithmType.PRIM ? 'In Set S?' : (algorithm === AlgorithmType.KRUSKAL ? 'rep[v]' : (algorithm === AlgorithmType.BELLMAN_FORD ? 'T[v]' : 'd[v]'))))}
+                    {algorithm === AlgorithmType.DFS ? 'Pre / Post' : (algorithm === AlgorithmType.BFS ? 'Distance' : (algorithm === AlgorithmType.BELLMAN_FORD ? 'T[v]' : 'd[v]'))}
                   </th>
                   {algorithm === AlgorithmType.BFS && (
                     <th className="px-4 py-2">Enter / Leave</th>
                   )}
                   <th className={`px-4 py-2 ${(algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD) ? 'normal-case' : ''}`}>
-                      {algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD ? 'p[v]' : (algorithm === AlgorithmType.KRUSKAL ? 'members[rep[v]]' : 'Parent')}
+                      {algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD ? 'p[v]' : 'Parent'}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {(algorithm === AlgorithmType.KRUSKAL ? Object.keys(step.parents).sort() : Object.keys(step.distances).sort()).map((nodeId) => {
+                {Object.keys(step.distances).sort().map((nodeId) => {
                   const dist = step.distances[nodeId];
                   const parent = step.parents[nodeId];
                   const isUpdated = nodeId === step.currentNeighborId || nodeId === step.currentNodeId;
@@ -1625,13 +2065,6 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                         {d || '-'} / {f || '-'}
                       </span>
                     );
-                  } else if (algorithm === AlgorithmType.PRIM) {
-                      const inS = step.processedSet.includes(nodeId);
-                      valueDisplay = inS 
-                          ? <span className={isLight ? "text-emerald-700 font-extrabold" : "text-green-400 font-bold"}>YES</span> 
-                          : <span className={isLight ? "text-slate-500 font-bold" : "text-slate-600"}>NO</span>;
-                  } else if (algorithm === AlgorithmType.KRUSKAL) {
-                      valueDisplay = <span className={clsx("font-mono font-bold", isLight ? "text-indigo-900 font-extrabold" : "text-indigo-300")}>{step.parents[nodeId]}</span>;
                   }
                   return (
                     <tr key={nodeId} className={isUpdated ? (isLight ? "bg-blue-100 border-l-4 border-blue-600 font-semibold" : "bg-blue-900/20 transition-colors") : (isLight ? "border-b border-slate-200" : "border-b border-slate-700/50")}>
@@ -1645,13 +2078,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
                         </td>
                       )}
                       <td className="px-4 py-2 font-mono text-slate-500">
-                        {algorithm === AlgorithmType.KRUSKAL ? (
-                          step.parents[nodeId] === nodeId && step.unionFindMembers && step.unionFindMembers[nodeId] ? (
-                            <span>&#123;{step.unionFindMembers[nodeId].join(', ')}&#125;</span>
-                          ) : '-'
-                        ) : (
-                          parent || <span className="text-slate-700">null</span>
-                        )}
+                        {parent || <span className="text-slate-700">null</span>}
                       </td>
                     </tr>
                   );

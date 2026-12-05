@@ -128,6 +128,34 @@ const SortingMode: React.FC<SortingModeProps> = ({ mode, setMode, onBack }) => {
     }
   };
 
+  // Keyboard navigation (Left / Right arrow keys)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCurrentStepIndex(prev => (prev < steps.length - 1 ? prev + 1 : prev));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCurrentStepIndex(prev => (prev > 0 ? prev - 1 : prev));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [steps.length]);
+
   const handleJumpToEnd = () => {
       setCurrentStepIndex(steps.length - 1);
   };

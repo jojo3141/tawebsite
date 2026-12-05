@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Graph, AlgorithmStep, AlgorithmType, EdgeType } from '@/types/graph';
+import { Graph, AlgorithmStep, AlgorithmType, EdgeType, PrimMode, PrimPQType } from '@/types/graph';
 import { motion } from 'framer-motion';
 import { useAlgorithmsTheme } from '@/context/AlgorithmsThemeContext';
 
@@ -10,9 +10,11 @@ interface GraphCanvasProps {
   width: number;
   height: number;
   algorithm: AlgorithmType;
+  primMode?: PrimMode;
+  primPQType?: PrimPQType;
 }
 
-const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentStep, width, height, algorithm }) => {
+const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentStep, width, height, algorithm, primMode, primPQType }) => {
   const { theme } = useAlgorithmsTheme();
   const isLight = theme === 'light';
   
@@ -300,7 +302,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
   }
   const NODE_RADIUS = (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.FORD_FULKERSON || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD) ? 14 : 18;
   const showArrows = graph.isDirected !== false;
-  const isMstAlgo = algorithm === AlgorithmType.PRIM || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.BORUVKA;
+  const isMstAlgo = algorithm === AlgorithmType.PRIM || algorithm === AlgorithmType.KRUSKAL;
   const isNodeHighlightDisabled = algorithm === AlgorithmType.KRUSKAL;
   const isFordFulkerson = algorithm === AlgorithmType.FORD_FULKERSON;
 
@@ -350,12 +352,6 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
 
         // Highlight active nodes in path?
         if (currentStep.path && currentStep.path.includes(nodeId)) return blueColor;
-        return defaultNodeColor;
-    }
-
-    // BORUVKA: Only highlight if in queue (S_i members), otherwise default
-    if (algorithm === AlgorithmType.BORUVKA) {
-        if (currentStep.queue.some(q => q.nodeId === nodeId)) return purpleColor;
         return defaultNodeColor;
     }
 
@@ -449,7 +445,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
     if (currentStep.currentNodeId === nodeId) return yellowColor;
     if (currentStep.currentNeighborId === nodeId) return blueColor;
     if (currentStep.processedSet.includes(nodeId)) return greenColor;
-    if (currentStep.queue.some(q => q.nodeId === nodeId)) return purpleColor;
+    if (currentStep.queue.some(q => q.nodeId === nodeId || q.edge?.target === nodeId)) return purpleColor;
     
     // Visited but idle (Has distance)
     if (currentStep.distances[nodeId] !== Infinity && currentStep.distances[nodeId] !== undefined) {
@@ -582,7 +578,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
         }
     }
 
-    // Prim/Kruskal/Boruvka MST Edges (Set F)
+    // Prim/Kruskal MST Edges (Set F)
     if (isMstAlgo) {
        const isInF = currentStep.mstEdges?.some(e => {
           if (graph.isDirected === false) {
@@ -1002,7 +998,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 }
 
                 // Curved Edges (Random 50/50 but stable)
-                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.BORUVKA || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
+                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
                     // Deterministic random based on edge IDs to strictly avoid jitter on re-render
                     // Simple hash of source + target
                     const sum = (edge.source + edge.target).split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
@@ -1225,7 +1221,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                if (d) badgeText = `${d}/${low !== undefined ? low : '?'}`; else showBadge = false;
             } else if (algorithm === AlgorithmType.JARVIS_WRAP || algorithm === AlgorithmType.LOCAL_REPAIR) {
                  showBadge = false;
-            } else if (isMstAlgo || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
+            } else if ((isMstAlgo && !(algorithm === AlgorithmType.PRIM && primMode === 'DETAILED' && primPQType === 'VERTEX')) || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
                 showBadge = false;
             }
 
