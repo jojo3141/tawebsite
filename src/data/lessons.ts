@@ -82,7 +82,7 @@ export const lessonsAD: Lesson[] = [
     week: 12,
     title: "Prim & Kruskal",
     description: "Prim, Kruskal, Union-Find, Graph Modeling Tricks",
-    pdf: "/lessons/AuD_HS26/week12.pdf",
+    pdf: "/lessons/AuD_HS26/week-12.pdf",
   }
 ];
 
