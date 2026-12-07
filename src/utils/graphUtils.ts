@@ -2069,7 +2069,7 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
   const mstEdges: { source: string, target: string }[] = []; // Set F
   const parent: Record<string, string> = {};
-  const size: Record<string, number> = {};
+  const depth: Record<string, number> = {};
 
   let stepCounter = 0;
   const pushStep = (
@@ -2086,7 +2086,7 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
       description: desc,
       distances: {},
       parents: { ...parent },
-      unionFindSizes: { ...size },
+      unionFindDepths: { ...depth },
       unionFindHighlight: ufHighlight
         ? {
             nodes: ufHighlight.nodes ? [...ufHighlight.nodes] : undefined,
@@ -2121,9 +2121,9 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
   const sortedNodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
   sortedNodes.forEach(n => {
     parent[n.id] = n.id;
-    size[n.id] = 1;
+    depth[n.id] = 0;
   });
-  pushStep([11, 12], "INIT(V): For each v ∈ V, set parent[v] ← v and size[v] ← 1");
+  pushStep([11, 12], "INIT(V): For each v ∈ V, set parent[v] ← v and depth[v] ← 0");
 
   // Helper: FIND(x) walking parent pointers step-by-step
   const findWithSteps = (startX: string, u: string, v: string, edge: Edge, label: string): string => {
@@ -2162,13 +2162,13 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
 
       pushStep(8, `Call UNION(${r1}, ${r2})`, u, v, edge, { nodes: [r1, r2], type: 'compare' });
 
-      // UNION(r1, r2) with Union-by-Size
+      // UNION(r1, r2) with Union-by-Depth/Rank (Lemma 12.14)
       let childRoot = r1;
       let parentRoot = r2;
-      if (size[childRoot] > size[parentRoot]) {
+      if (depth[childRoot] > depth[parentRoot]) {
         pushStep(
           19,
-          `UNION: size[${childRoot}] (${size[childRoot]}) > size[${parentRoot}] (${size[parentRoot]}) → swap r₁, r₂`,
+          `UNION: depth[${childRoot}] (${depth[childRoot]}) > depth[${parentRoot}] (${depth[parentRoot]}) → swap r₁, r₂`,
           u,
           v,
           edge,
@@ -2178,7 +2178,7 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
       } else {
         pushStep(
           19,
-          `UNION: size[${childRoot}] (${size[childRoot]}) ≤ size[${parentRoot}] (${size[parentRoot]}) → no swap needed`,
+          `UNION: depth[${childRoot}] (${depth[childRoot]}) ≤ depth[${parentRoot}] (${depth[parentRoot]}) → no swap needed`,
           u,
           v,
           edge,
@@ -2189,8 +2189,26 @@ export const calculateKruskalTreeSteps = (graph: Graph): AlgorithmStep[] => {
       parent[childRoot] = parentRoot;
       pushStep(20, `UNION: Set parent[${childRoot}] ← ${parentRoot}`, u, v, edge, { nodes: [childRoot, parentRoot], type: 'union' });
 
-      size[parentRoot] = size[parentRoot] + size[childRoot];
-      pushStep(21, `UNION: Update size[${parentRoot}] ← ${size[parentRoot]}`, u, v, edge, { nodes: [parentRoot], type: 'union' });
+      if (depth[childRoot] === depth[parentRoot]) {
+        depth[parentRoot] = depth[parentRoot] + 1;
+        pushStep(
+          21,
+          `UNION: depth[${childRoot}] = depth[${parentRoot}] → update depth[${parentRoot}] ← ${depth[parentRoot]}`,
+          u,
+          v,
+          edge,
+          { nodes: [parentRoot], type: 'union' }
+        );
+      } else {
+        pushStep(
+          21,
+          `UNION: depth[${childRoot}] (${depth[childRoot]}) < depth[${parentRoot}] (${depth[parentRoot]}) → depth[${parentRoot}] stays ${depth[parentRoot]}`,
+          u,
+          v,
+          edge,
+          { nodes: [parentRoot], type: 'union' }
+        );
+      }
     } else {
       pushStep(6, `r₁ == r₂ (${r1}) → same tree (cycle), skip`, u, v, edge, { nodes: [r1], type: 'same' });
     }

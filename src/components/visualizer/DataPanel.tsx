@@ -210,7 +210,7 @@ const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) 
 
     const forestData = useMemo(() => {
         const nodeIds = Object.keys(step.parents).sort();
-        const nodes: { id: string; x: number; y: number; isRoot: boolean; size?: number }[] = [];
+        const nodes: { id: string; x: number; y: number; isRoot: boolean; depth?: number }[] = [];
         const links: { child: string; parent: string }[] = [];
         const childrenMap: Record<string, string[]> = {};
         const roots: string[] = [];
@@ -229,22 +229,22 @@ const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) 
         Object.values(childrenMap).forEach(list => list.sort());
 
         let leafCounter = 0;
-        const traverse = (u: string, depth: number): { minX: number; maxX: number } => {
+        const traverse = (u: string, level: number): { minX: number; maxX: number } => {
             const myChildren = childrenMap[u] || [];
             if (myChildren.length === 0) {
                 const x = leafCounter++;
-                nodes.push({ id: u, x, y: depth, isRoot: depth === 0, size: step.unionFindSizes?.[u] });
+                nodes.push({ id: u, x, y: level, isRoot: level === 0, depth: step.unionFindDepths?.[u] });
                 return { minX: x, maxX: x };
             }
             let minC = Infinity;
             let maxC = -Infinity;
             myChildren.forEach(v => {
-                const { minX, maxX } = traverse(v, depth + 1);
+                const { minX, maxX } = traverse(v, level + 1);
                 minC = Math.min(minC, minX);
                 maxC = Math.max(maxC, maxX);
             });
             const myX = (minC + maxC) / 2;
-            nodes.push({ id: u, x: myX, y: depth, isRoot: depth === 0, size: step.unionFindSizes?.[u] });
+            nodes.push({ id: u, x: myX, y: level, isRoot: level === 0, depth: step.unionFindDepths?.[u] });
             myChildren.forEach(v => links.push({ child: v, parent: u }));
             return { minX: minC, maxX: maxC };
         };
@@ -255,7 +255,7 @@ const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) 
         });
 
         return { nodes, links, width: Math.max(leafCounter, 1) };
-    }, [step.parents, step.unionFindSizes]);
+    }, [step.parents, step.unionFindDepths]);
 
     if (forestData.nodes.length === 0) {
         return (
@@ -420,17 +420,17 @@ const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) 
                                     <motion.g
                                         initial={false}
                                         animate={{
-                                            opacity: node.isRoot && node.size !== undefined ? 1 : 0,
-                                            scale: node.isRoot && node.size !== undefined ? 1 : 0.6,
+                                            opacity: node.isRoot && node.depth !== undefined ? 1 : 0,
+                                            scale: node.isRoot && node.depth !== undefined ? 1 : 0.6,
                                         }}
                                         transition={{ duration: 0.3 }}
                                         style={{ pointerEvents: 'none' }}
                                     >
                                         <g transform="translate(0, -24)">
                                             <rect
-                                                x="-16"
+                                                x="-22"
                                                 y="-9"
-                                                width="32"
+                                                width="44"
                                                 height="15"
                                                 rx="4"
                                                 fill={isLight ? '#eef2ff' : '#312e81'}
@@ -442,7 +442,7 @@ const UnionFindForestVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step }) 
                                                 dy="1.5"
                                                 className={clsx('text-[9px] font-mono font-bold pointer-events-none', isLight ? 'fill-indigo-900' : 'fill-indigo-200')}
                                             >
-                                                sz:{node.size ?? 1}
+                                                depth:{node.depth ?? 0}
                                             </text>
                                         </g>
                                     </motion.g>

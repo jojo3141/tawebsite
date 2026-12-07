@@ -90,7 +90,7 @@ export interface AlgorithmStep {
 
   // Kruskal Specific
   unionFindMembers?: Record<string, string[]>; // Lists L[S_k] (Array & Lists) or members
-  unionFindSizes?: Record<string, number>; // Tree sizes size[r] (Trees)
+  unionFindDepths?: Record<string, number>; // Tree depths/ranks depth[r] (Trees)
   unionFindArrayS?: Record<string, string>; // Array S[x] -> "S1", "S2", ... (Array & Lists)
   unionFindHighlight?: {
     nodes?: string[];
@@ -489,16 +489,16 @@ export const PSEUDOCODE_KRUSKAL_TREES = [
   { line: 9, text: "return F", indent: 0 },
   { line: 10, text: "", indent: 0 },
   { line: 11, text: "INIT(V):", indent: 0 },
-  { line: 12, text: "for v ∈ V do  parent[v] ← v;  size[v] ← 1", indent: 2 },
+  { line: 12, text: "for v ∈ V do  parent[v] ← v;  depth[v] ← 0", indent: 2 },
   { line: 13, text: "", indent: 0 },
   { line: 14, text: "FIND(x):", indent: 0 },
   { line: 15, text: "while parent[x] ≠ x do  x ← parent[x]", indent: 2 },
   { line: 16, text: "return x", indent: 2 },
   { line: 17, text: "", indent: 0 },
   { line: 18, text: "UNION(r₁, r₂):", indent: 0 },
-  { line: 19, text: "if size[r₁] > size[r₂] then  swap r₁, r₂", indent: 2 },
+  { line: 19, text: "if depth[r₁] > depth[r₂] then  swap r₁, r₂", indent: 2 },
   { line: 20, text: "parent[r₁] ← r₂", indent: 2 },
-  { line: 21, text: "size[r₂] ← size[r₂] + size[r₁]", indent: 2 },
+  { line: 21, text: "if depth[r₁] = depth[r₂] then  depth[r₂] ← depth[r₂] + 1", indent: 2 },
 ];
 
 export const PSEUDOCODE_KRUSKAL_ARRAY_LISTS = [
