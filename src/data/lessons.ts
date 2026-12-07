@@ -77,6 +77,12 @@ export const lessonsAD: Lesson[] = [
     title: "Dijkstra & MST",
     description: "Dijkstra, Trees, MST properties, Graph Layering",
     pdf: "/lessons/AuD_HS26/week-11.pdf",
+  },
+  {
+    week: 12,
+    title: "Prim & Kruskal",
+    description: "Prim, Kruskal, Union-Find, Graph Modeling Tricks",
+    pdf: "/lessons/AuD_HS26/week-12.pdf",
   }
 ];
 
