@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { generateRandomGraph, generateTarjanGraph, generateEulerianGraph, generateGreedyMatchingGraph, generateHopcroftKarpGraph, generateColoringGraph, generateFordFulkersonGraph, generateLongPathGraph, generateHamiltonPathGraph, generateMinEdgeCutGraph, calculateDijkstraSteps, calculateDijkstraHighLevelSteps, calculateBFSSteps, calculateDFSSteps, calculateDFSTopoSteps, hasDirectedCycle, removeCyclesFromGraph, calculateBellmanFordSteps, calculatePrimSteps, calculatePrimDetailedSteps, calculatePrimEdgeBasedSteps, calculateKruskalSteps, calculateKruskalTreeSteps, calculateKruskalArrayListsSteps, calculateTarjanSteps, calculateEulerSteps, calculateEulerADSteps, calculateGreedyMatchingSteps, calculateHopcroftKarpSteps, calculateGreedyColoringSteps, calculateSmallestLastColoringSteps, calculateFordFulkersonSteps, calculateLongPathSteps, calculateHamiltonPathSteps, calculateMinEdgeCutSteps } from '@/utils/graphUtils';
+import { generateRandomGraph, generateFloydWarshallGraph, generateTarjanGraph, generateEulerianGraph, generateGreedyMatchingGraph, generateHopcroftKarpGraph, generateColoringGraph, generateFordFulkersonGraph, generateLongPathGraph, generateHamiltonPathGraph, generateMinEdgeCutGraph, calculateDijkstraSteps, calculateDijkstraHighLevelSteps, calculateBFSSteps, calculateDFSSteps, calculateDFSTopoSteps, hasDirectedCycle, removeCyclesFromGraph, calculateBellmanFordSteps, calculateFloydWarshallSteps, calculatePrimSteps, calculatePrimDetailedSteps, calculatePrimEdgeBasedSteps, calculateKruskalSteps, calculateKruskalTreeSteps, calculateKruskalArrayListsSteps, calculateTarjanSteps, calculateEulerSteps, calculateEulerADSteps, calculateGreedyMatchingSteps, calculateHopcroftKarpSteps, calculateGreedyColoringSteps, calculateSmallestLastColoringSteps, calculateFordFulkersonSteps, calculateLongPathSteps, calculateHamiltonPathSteps, calculateMinEdgeCutSteps } from '@/utils/graphUtils';
 import { generateSmallestEnclosingDiskGraph, calculateSmallestEnclosingDiskSteps } from '@/utils/sedUtils';
 import { generateJarvisWrapGraph, calculateJarvisWrapSteps, calculateLocalRepairSteps } from '@/utils/hullUtils';
 import { generateFindingDuplicatesHashGraph, calculateFindingDuplicatesHashSteps, calculateBloomFilterSteps } from '@/utils/hashUtils';
@@ -29,6 +29,7 @@ const DEFAULT_ALGORITHMS = [
     AlgorithmType.BFS,
     AlgorithmType.DIJKSTRA,
     AlgorithmType.BELLMAN_FORD,
+    AlgorithmType.FLOYD_WARSHALL,
     AlgorithmType.PRIM,
     AlgorithmType.KRUSKAL,
     AlgorithmType.EULER,
@@ -72,7 +73,7 @@ const GraphMode: React.FC<GraphModeProps> = ({ mode, setMode, onBack, initialAlg
   const isTarjan = (algo: AlgorithmType) => algo === AlgorithmType.TARJAN;
   
   // Helper: These algorithms support the toggle (Exclude MST, Bellman-Ford, Tarjan, Euler, Matching, and Coloring algorithms)
-  const supportsDirectionToggle = (algo: AlgorithmType) => !(algo === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') && !isMstAlgo(algo) && !isTarjan(algo) && algo !== AlgorithmType.BELLMAN_FORD && algo !== AlgorithmType.EULER && algo !== AlgorithmType.EULER_AD && algo !== AlgorithmType.GREEDY_MATCHING && algo !== AlgorithmType.HOPCROFT_KARP && algo !== AlgorithmType.GREEDY_COLORING && algo !== AlgorithmType.SMALLEST_LAST_COLORING && algo !== AlgorithmType.FORD_FULKERSON && algo !== AlgorithmType.LONG_PATH && algo !== AlgorithmType.HAMILTON_PATH && algo !== AlgorithmType.MINIMUM_EDGE_CUT && algo !== AlgorithmType.SMALLEST_ENCLOSING_DISK && algo !== AlgorithmType.JARVIS_WRAP && algo !== AlgorithmType.LOCAL_REPAIR && algo !== AlgorithmType.FINDING_DUPLICATES_HASH && algo !== AlgorithmType.BLOOM_FILTER && algo !== AlgorithmType.FINDING_DUPLICATES_FLOYD && algo !== AlgorithmType.METRIC_TSP && algo !== AlgorithmType.METRIC_TSP_15;
+  const supportsDirectionToggle = (algo: AlgorithmType) => !(algo === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') && !isMstAlgo(algo) && !isTarjan(algo) && algo !== AlgorithmType.BELLMAN_FORD && algo !== AlgorithmType.FLOYD_WARSHALL && algo !== AlgorithmType.EULER && algo !== AlgorithmType.EULER_AD && algo !== AlgorithmType.GREEDY_MATCHING && algo !== AlgorithmType.HOPCROFT_KARP && algo !== AlgorithmType.GREEDY_COLORING && algo !== AlgorithmType.SMALLEST_LAST_COLORING && algo !== AlgorithmType.FORD_FULKERSON && algo !== AlgorithmType.LONG_PATH && algo !== AlgorithmType.HAMILTON_PATH && algo !== AlgorithmType.MINIMUM_EDGE_CUT && algo !== AlgorithmType.SMALLEST_ENCLOSING_DISK && algo !== AlgorithmType.JARVIS_WRAP && algo !== AlgorithmType.LOCAL_REPAIR && algo !== AlgorithmType.FINDING_DUPLICATES_HASH && algo !== AlgorithmType.BLOOM_FILTER && algo !== AlgorithmType.FINDING_DUPLICATES_FLOYD && algo !== AlgorithmType.METRIC_TSP && algo !== AlgorithmType.METRIC_TSP_15;
 
   // Memoized solver to be stable for useEffect deps
   const solveGraph = useCallback((g: Graph, algo: AlgorithmType, currentDfsMode: DFSMode = dfsMode, currentDijkstraMode: DijkstraMode = dijkstraMode, currentPrimMode: PrimMode = primMode, currentPrimPQType: PrimPQType = primPQType, currentKruskalMode: KruskalMode = kruskalMode, currentKruskalUFType: KruskalUFType = kruskalUFType) => {
@@ -88,6 +89,8 @@ const GraphMode: React.FC<GraphModeProps> = ({ mode, setMode, onBack, initialAlg
       solutionSteps = currentDfsMode === 'TOPOLOGICAL_SORT' ? calculateDFSTopoSteps(g, startNode) : calculateDFSSteps(g, startNode);
     } else if (algo === AlgorithmType.BELLMAN_FORD) {
       solutionSteps = calculateBellmanFordSteps(g, startNode);
+    } else if (algo === AlgorithmType.FLOYD_WARSHALL) {
+      solutionSteps = calculateFloydWarshallSteps(g);
     } else if (algo === AlgorithmType.PRIM) {
       solutionSteps = currentPrimMode === 'DETAILED'
         ? (currentPrimPQType === 'EDGE' ? calculatePrimEdgeBasedSteps(g, startNode) : calculatePrimDetailedSteps(g, startNode))
@@ -147,6 +150,14 @@ const GraphMode: React.FC<GraphModeProps> = ({ mode, setMode, onBack, initialAlg
     const width = 600;
     const height = 420; 
     
+    // FLOYD_WARSHALL Specific Directed 6-Node Graph (No Negative Cycles)
+    if (algorithm === AlgorithmType.FLOYD_WARSHALL) {
+        const newGraph = generateFloydWarshallGraph(width, height);
+        setGraph(newGraph);
+        solveGraph(newGraph, algorithm);
+        return;
+    }
+
     // TARJAN Specific Fixed Graph
     if (algorithm === AlgorithmType.TARJAN) {
         const newGraph = generateTarjanGraph(width, height);
@@ -297,15 +308,16 @@ const GraphMode: React.FC<GraphModeProps> = ({ mode, setMode, onBack, initialAlg
        const isGreedyMatching = algorithm === AlgorithmType.GREEDY_MATCHING;
        const isHopcroftKarp = algorithm === AlgorithmType.HOPCROFT_KARP;
        
-       const shouldBeDirected = (isMstAlgo(algorithm) || isTarjan || isEuler || isGreedyMatching || isHopcroftKarp || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.SMALLEST_ENCLOSING_DISK || algorithm === AlgorithmType.JARVIS_WRAP || algorithm === AlgorithmType.LOCAL_REPAIR || algorithm === AlgorithmType.FINDING_DUPLICATES_HASH || algorithm === AlgorithmType.BLOOM_FILTER || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) ? false : (algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FORD_FULKERSON || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || (algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') ? true : userPreferredDirected);
+       const shouldBeDirected = (isMstAlgo(algorithm) || isTarjan || isEuler || isGreedyMatching || isHopcroftKarp || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.SMALLEST_ENCLOSING_DISK || algorithm === AlgorithmType.JARVIS_WRAP || algorithm === AlgorithmType.LOCAL_REPAIR || algorithm === AlgorithmType.FINDING_DUPLICATES_HASH || algorithm === AlgorithmType.BLOOM_FILTER || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) ? false : (algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.FORD_FULKERSON || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || (algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT') ? true : userPreferredDirected);
        const graphIsDirected = graph.isDirected !== false; // Default to true if undefined
 
        const isBellmanFord = algorithm === AlgorithmType.BELLMAN_FORD;
+       const isFloydWarshall = algorithm === AlgorithmType.FLOYD_WARSHALL;
        
        const shouldHaveNegative = isBellmanFord || isMstAlgo(algorithm); 
        const graphHasNegative = graph.edges.some(e => e.weight < 0);
 
-       // Expected node count: 15 for Hopcroft-Karp (8+7), 12 for Tarjan/Euler/Greedy/Coloring; 9 for others
+       // Expected node count: 6 for Floyd-Warshall, 15 for Hopcroft-Karp (8+7), 12 for Tarjan/Euler/Greedy/Coloring; 9 for others
        const isColoring = algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING;
        const isFlow = algorithm === AlgorithmType.FORD_FULKERSON;
        const isLongPath = algorithm === AlgorithmType.LONG_PATH;
@@ -315,16 +327,16 @@ const GraphMode: React.FC<GraphModeProps> = ({ mode, setMode, onBack, initialAlg
        const isFindingDuplicates = algorithm === AlgorithmType.FINDING_DUPLICATES_HASH || algorithm === AlgorithmType.BLOOM_FILTER;
        const isFloyd = algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD;
        const isMetricTsp = algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15;
-       const expectedNodeCount = isFindingDuplicates ? 0 : isFloyd ? 15 : isSED ? 40 : isJarvisWrap ? 10 : (isHopcroftKarp || isColoring) ? 15 : (isTarjan || isEuler || isGreedyMatching || isLongPath || isMinEdgeCut) ? 12 : (isFlow ? 11 : (isMetricTsp ? 8 : 9));
+       const expectedNodeCount = isFindingDuplicates ? 0 : isFloydWarshall ? 6 : isFloyd ? 15 : isSED ? 40 : isJarvisWrap ? 10 : (isHopcroftKarp || isColoring) ? 15 : (isTarjan || isEuler || isGreedyMatching || isLongPath || isMinEdgeCut) ? 12 : (isFlow ? 11 : (isMetricTsp ? 8 : 9));
 
        if (graph.nodes.length !== expectedNodeCount) {
            generateNewGraph();
        } else if (shouldBeDirected !== graphIsDirected) {
            // Only regen if direction mismatch AND it's not a fixed graph type that forces it (already covered by shouldBeDirected logic)
            generateNewGraph();
-       } else if (shouldHaveNegative && !graphHasNegative) {
+       } else if (!isFloydWarshall && shouldHaveNegative && !graphHasNegative) {
            generateNewGraph();
-       } else if (!shouldHaveNegative && graphHasNegative) {
+       } else if (!isFloydWarshall && !shouldHaveNegative && graphHasNegative) {
            generateNewGraph();
        } else if (algorithm === AlgorithmType.DFS && dfsMode === 'TOPOLOGICAL_SORT' && hasDirectedCycle(graph)) {
            const acyclicGraph = removeCyclesFromGraph(graph);

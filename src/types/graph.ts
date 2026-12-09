@@ -26,6 +26,7 @@ export enum AlgorithmType {
   BFS = 'BFS',
   DFS = 'DFS',
   BELLMAN_FORD = 'BELLMAN_FORD',
+  FLOYD_WARSHALL = 'FLOYD_WARSHALL',
   PRIM = 'PRIM',
   KRUSKAL = 'KRUSKAL',
   TARJAN = 'TARJAN',
@@ -203,6 +204,25 @@ export interface AlgorithmStep {
   heapHighlights?: {
     nodeIds: string[];
     type: 'insert' | 'update' | 'compare' | 'swap' | 'extract' | 'settled';
+  };
+
+  // Floyd-Warshall Specific
+  floydWarshall?: {
+    nodeOrder: string[];
+    iteration: number; // 0 for initialization, 1..n for loop iterations
+    u?: string;
+    v?: string;
+    iNode?: string;
+    prevMatrix: (number | null)[][];
+    currMatrix: (number | null)[][];
+    improvedCells?: string[];
+    chosenCase?: 'with_i' | 'without_i';
+    withoutIVal?: number;
+    uToIVal?: number;
+    iToVVal?: number;
+    withIVal?: number;
+    forbiddenNodes: string[];
+    chosenPath?: string[];
   };
 }
 
@@ -416,6 +436,15 @@ export const PSEUDOCODE_BELLMAN_FORD = [
 ];
 
 export const PSEUDOCODE_BELLMAN_FORD_UNDIRECTED = PSEUDOCODE_BELLMAN_FORD;
+
+export const PSEUDOCODE_FLOYD_WARSHALL = [
+  { line: 1, text: "INIT_PIECEWISE", indent: 0 },
+  { line: 2, text: "for i ← 1, ..., n do", indent: 0 },
+  { line: 3, text: "for u ← 1, ..., n do", indent: 2 },
+  { line: 4, text: "for v ← 1, ..., n do", indent: 4 },
+  { line: 5, text: "UPDATE_FORMULA", indent: 6 },
+  { line: 6, text: "return d", indent: 0 },
+];
 
 export type PrimMode = 'HIGH_LEVEL' | 'DETAILED';
 export type PrimPQType = 'VERTEX' | 'EDGE';

@@ -366,6 +366,18 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
         }
     }
 
+    // FLOYD-WARSHALL: Always mark disallowed intermediate nodes (> i) slightly red
+    if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall) {
+        const fw = currentStep.floydWarshall;
+        if (fw.forbiddenNodes.includes(nodeId)) {
+            return isLight ? '#fecaca' : '#7f2c33';
+        }
+        if (fw.iNode === nodeId) {
+            return yellowColor;
+        }
+        return defaultNodeColor;
+    }
+
     // TARJAN: Highlight Articulation Points in Red
     if (algorithm === AlgorithmType.TARJAN && currentStep.articulationPoints?.includes(nodeId)) {
         return redColor;
@@ -493,7 +505,18 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
         return redEdgeColor;
     }
 
-     // FORD-FULKERSON PATH HIGHLIGHT
+    // FLOYD-WARSHALL CHOSEN PATH HIGHLIGHT
+    if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall?.chosenPath) {
+        const p = currentStep.floydWarshall.chosenPath;
+        for (let idx = 0; idx < p.length - 1; idx++) {
+            if (p[idx] === source && p[idx + 1] === target) {
+                return currentStep.floydWarshall.chosenCase === 'with_i' ? greenEdgeColor : blueEdgeColor;
+            }
+        }
+        return defaultEdgeColor;
+    }
+
+    // FORD-FULKERSON PATH HIGHLIGHT
     if (isFordFulkerson) {
          if (currentStep.minCutSetS) {
              const sourceInS = currentStep.minCutSetS.includes(source);
@@ -765,7 +788,19 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
     }
 
 
-    return isActive || isParent || isInF || isClassified || isEuler || isInMatching || isFFPath || isFFCutEdge || isLongPathEdge || isHamiltonPathEdge ? 3 : 1.5;
+    // Floyd-Warshall Chosen Path Bold Logic
+    let isFloydWarshallPath = false;
+    if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall?.chosenPath) {
+        const p = currentStep.floydWarshall.chosenPath;
+        for (let idx = 0; idx < p.length - 1; idx++) {
+            if (p[idx] === source && p[idx + 1] === target) {
+                isFloydWarshallPath = true;
+                break;
+            }
+        }
+    }
+
+    return isActive || isParent || isInF || isClassified || isEuler || isInMatching || isFFPath || isFFCutEdge || isLongPathEdge || isHamiltonPathEdge || isFloydWarshallPath ? 3 : 1.5;
   };
 
 
@@ -816,7 +851,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
       );
   };
 
-  const showWeights = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || isMstAlgo || isFordFulkerson;
+  const showWeights = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || isMstAlgo || isFordFulkerson;
 
   return (
     <div className="relative w-full h-full">
@@ -998,7 +1033,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 }
 
                 // Curved Edges (Random 50/50 but stable)
-                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
+                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
                     // Deterministic random based on edge IDs to strictly avoid jitter on re-render
                     // Simple hash of source + target
                     const sum = (edge.source + edge.target).split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
@@ -1044,7 +1079,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 arrowY = end.y - (end.y - cy) / (arrDist || 1) * NODE_RADIUS;
                 
                 // Middle Arrow Logic for Directed Algorithms
-                const isMidArrowAlgo = [AlgorithmType.DFS, AlgorithmType.BFS, AlgorithmType.DIJKSTRA, AlgorithmType.BELLMAN_FORD, AlgorithmType.TARJAN, AlgorithmType.EULER, AlgorithmType.EULER_AD, AlgorithmType.FORD_FULKERSON].includes(algorithm);
+                const isMidArrowAlgo = [AlgorithmType.DFS, AlgorithmType.BFS, AlgorithmType.DIJKSTRA, AlgorithmType.BELLMAN_FORD, AlgorithmType.FLOYD_WARSHALL, AlgorithmType.TARJAN, AlgorithmType.EULER, AlgorithmType.EULER_AD, AlgorithmType.FORD_FULKERSON].includes(algorithm);
                 if (isMidArrowAlgo) {
                      const hasLabel = showWeights || isFordFulkerson; 
                      // If label exists (weights/flow), move to t=0.65 to avoid overlap. Else t=0.5 (perfect middle).
@@ -1221,7 +1256,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                if (d) badgeText = `${d}/${low !== undefined ? low : '?'}`; else showBadge = false;
             } else if (algorithm === AlgorithmType.JARVIS_WRAP || algorithm === AlgorithmType.LOCAL_REPAIR) {
                  showBadge = false;
-            } else if ((isMstAlgo && !(algorithm === AlgorithmType.PRIM && primMode === 'DETAILED' && primPQType === 'VERTEX')) || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
+            } else if ((isMstAlgo && !(algorithm === AlgorithmType.PRIM && primMode === 'DETAILED' && primPQType === 'VERTEX')) || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
                 showBadge = false;
             }
 
@@ -1253,11 +1288,26 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                     stroke: (() => {
                       if (isNodeHighlightDisabled) return isLight ? '#cbd5e1' : 'none';
                       if (algorithm === AlgorithmType.BELLMAN_FORD) return isLight ? '#cbd5e1' : 'none';
+                      if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall) {
+                          const fw = currentStep.floydWarshall;
+                          if (fw.u === node.id && fw.v === node.id) return isLight ? '#4f46e5' : '#818cf8';
+                          if (fw.u === node.id) return isLight ? '#2563eb' : '#60a5fa';
+                          if (fw.v === node.id) return isLight ? '#9333ea' : '#c084fc';
+                          if (fw.iNode === node.id) return isLight ? '#b45309' : '#fde047';
+                          if (fw.forbiddenNodes.includes(node.id)) return isLight ? '#f87171' : '#f87171';
+                          return isLight ? '#94a3b8' : '#94a3b8';
+                      }
                       if ((algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP) && currentStep.activeEdge) {
                         const isEndpoint = node.id === currentStep.activeEdge.source || node.id === currentStep.activeEdge.target;
                         return isEndpoint ? (isLight ? '#0f172a' : '#fff') : (isLight ? '#cbd5e1' : 'none');
                       }
                       // Long Path Extended Nodes
+                      if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall) {
+                          const fw = currentStep.floydWarshall;
+                          if (fw.u === node.id || fw.v === node.id) return 3.5;
+                          if (fw.iNode === node.id) return 3;
+                          return 2;
+                      }
                       if (algorithm === AlgorithmType.LONG_PATH && currentStep.longPathExtendedPaths) {
                           const isInExtendedPath = currentStep.longPathExtendedPaths.some(p => p.includes(node.id));
                           if (isInExtendedPath) return '#a855f7'; // Purple border
@@ -1287,6 +1337,12 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                       return isLight ? '#94a3b8' : 'none';
                     })(),
                     strokeWidth: (() => {
+                      if (algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall) {
+                          const fw = currentStep.floydWarshall;
+                          if (fw.u === node.id || fw.v === node.id) return 3.5;
+                          if (fw.iNode === node.id) return 3;
+                          return 2;
+                      }
                       if (algorithm === AlgorithmType.LONG_PATH && currentStep.longPathExtendedPaths) {
                           const isInExtendedPath = currentStep.longPathExtendedPaths.some(p => p.includes(node.id));
                           if (isInExtendedPath) return 3;
@@ -1326,7 +1382,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                   textAnchor="middle"
                   className={`text-xs font-bold pointer-events-none select-none ${
                     isLight 
-                      ? (bgColor === '#ffffff' || bgColor === '#f8fafc' || bgColor === '#f1f5f9' || bgColor === '#e2e8f0' ? 'fill-slate-900' : 'fill-white')
+                      ? (bgColor === '#ffffff' || bgColor === '#f8fafc' || bgColor === '#f1f5f9' || bgColor === '#e2e8f0' || bgColor === '#fecaca' ? 'fill-slate-900' : 'fill-white')
                       : (bgColor === '#ffffff' ? 'fill-slate-900' : 'fill-white')
                   }`}
                   style={{ fontSize: (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || isFordFulkerson) ? '10px' : ((algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) ? '9px' : '12px') }}
@@ -1346,6 +1402,47 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                     </text>
                   </motion.g>
                 )}
+
+                {/* Floyd-Warshall Role Badge (i, u, v) */}
+                {algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall && (() => {
+                  const fw = currentStep.floydWarshall;
+                  const roles: string[] = [];
+                  if (fw.iNode === node.id) roles.push('i');
+                  if (fw.u === node.id) roles.push('u');
+                  if (fw.v === node.id) roles.push('v');
+                  if (roles.length === 0) return null;
+
+                  const label = roles.join(',');
+                  const pillW = Math.max(20, label.length * 7 + 10);
+                  const isBothUV = fw.u === node.id && fw.v === node.id;
+                  const badgeFill = isBothUV
+                    ? (isLight ? '#e0e7ff' : '#312e81')
+                    : fw.u === node.id
+                      ? (isLight ? '#dbeafe' : '#1e3a8a')
+                      : fw.v === node.id
+                        ? (isLight ? '#f3e8ff' : '#581c87')
+                        : (isLight ? '#fef3c7' : '#78350f');
+                  const badgeStroke = isBothUV
+                    ? '#6366f1'
+                    : fw.u === node.id
+                      ? '#3b82f6'
+                      : fw.v === node.id
+                        ? '#a855f7'
+                        : '#f59e0b';
+                  const textFill = isLight ? 'fill-slate-900' : 'fill-white';
+
+                  return (
+                    <motion.g
+                      initial={false}
+                      animate={{ x: node.x + 12, y: node.y - 14 }}
+                    >
+                      <rect x="0" y="-10" width={pillW} height="15" rx="5" fill={badgeFill} stroke={badgeStroke} strokeWidth="1.2" />
+                      <text x={pillW / 2} y="0.5" textAnchor="middle" className={`text-[9px] font-mono font-bold pointer-events-none select-none ${textFill}`}>
+                        {label}
+                      </text>
+                    </motion.g>
+                  );
+                })()}
                 
 
               </g>
@@ -1420,6 +1517,35 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
               </div>
           );
       })()}
+
+      {/* Legend & Allowed Set for Floyd-Warshall */}
+      {algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall && (
+        <>
+          <div className={`absolute top-2 left-2 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border pointer-events-none flex items-center gap-3 text-[10px] font-semibold ${isLight ? 'bg-white/90 border-slate-300 text-slate-700 shadow-sm' : 'bg-slate-800/85 border-slate-700 text-slate-300'}`}>
+            <div className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full inline-block border border-red-400" style={{ backgroundColor: isLight ? '#fecaca' : '#7f2c33' }} />
+              <span>Not allowed (&gt; i)</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full inline-block bg-amber-500" />
+              <span>i</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full inline-block border-2 border-blue-500" />
+              <span>u</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full inline-block border-2 border-purple-500" />
+              <span>v</span>
+            </div>
+          </div>
+          <div className={`absolute top-2 right-2 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border pointer-events-none text-[10px] font-mono font-bold ${isLight ? 'bg-white/90 border-slate-300 text-slate-800 shadow-sm' : 'bg-slate-800/85 border-slate-700 text-slate-200'}`}>
+            Allowed: {currentStep.floydWarshall.iteration === 0
+              ? '∅'
+              : `{${currentStep.floydWarshall.nodeOrder.slice(0, currentStep.floydWarshall.iteration).join(', ')}}`}
+          </div>
+        </>
+      )}
 
       {/* Legend for Ford-Fulkerson */}
       {isFordFulkerson && (

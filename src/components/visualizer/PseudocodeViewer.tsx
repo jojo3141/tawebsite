@@ -6,6 +6,7 @@ import {
     PSEUDOCODE_BFS, PSEUDOCODE_BFS_UNDIRECTED,
     PSEUDOCODE_DFS, PSEUDOCODE_DFS_UNDIRECTED, PSEUDOCODE_DFS_TOPO, DFSMode,
     PSEUDOCODE_BELLMAN_FORD, PSEUDOCODE_BELLMAN_FORD_UNDIRECTED,
+    PSEUDOCODE_FLOYD_WARSHALL,
     PSEUDOCODE_PRIM, PSEUDOCODE_PRIM_DETAILED, PSEUDOCODE_PRIM_DETAILED_EDGE, PrimMode, PrimPQType,
     PSEUDOCODE_KRUSKAL, PSEUDOCODE_KRUSKAL_TREES, PSEUDOCODE_KRUSKAL_ARRAY_LISTS, KruskalMode, KruskalUFType,
     PSEUDOCODE_TARJAN, PSEUDOCODE_EULER, PSEUDOCODE_EULER_AD,
@@ -54,6 +55,7 @@ const ALGORITHM_RUNTIMES: Record<string, string> = {
     [AlgorithmType.BFS]: "\\mathcal{O}(n+m)",
     [AlgorithmType.DIJKSTRA]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.BELLMAN_FORD]: "\\mathcal{O}(n \\cdot m)",
+    [AlgorithmType.FLOYD_WARSHALL]: "\\mathcal{O}(n^3)",
     [AlgorithmType.PRIM]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.KRUSKAL]: "\\mathcal{O}(m \\log m)",
     [AlgorithmType.TARJAN]: "\\mathcal{O}(m)",
@@ -141,6 +143,8 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
           lines = dfsMode === 'TOPOLOGICAL_SORT' ? PSEUDOCODE_DFS_TOPO : (isDirected ? PSEUDOCODE_DFS : PSEUDOCODE_DFS_UNDIRECTED);
       } else if (graphAlgo === AlgorithmType.BELLMAN_FORD) {
           lines = isDirected ? PSEUDOCODE_BELLMAN_FORD : PSEUDOCODE_BELLMAN_FORD_UNDIRECTED;
+      } else if (graphAlgo === AlgorithmType.FLOYD_WARSHALL) {
+          lines = PSEUDOCODE_FLOYD_WARSHALL;
       } else if (graphAlgo === AlgorithmType.PRIM) {
           lines = primMode === 'DETAILED'
             ? (primPQType === 'EDGE' ? PSEUDOCODE_PRIM_DETAILED_EDGE : PSEUDOCODE_PRIM_DETAILED)
@@ -226,7 +230,7 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
       <div className={`px-3 py-2 border-b flex justify-between items-center ${isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900 border-slate-700'}`}>
         <div className={`flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider ${isLight ? 'text-slate-900' : 'text-slate-400'}`}>
           <Code size={14} className={isLight ? "text-indigo-700" : "text-indigo-400"} />
-          <span>{(algorithm === 'EULER' || algorithm === 'EULER_AD') ? 'EULER TOUR' : algorithm === 'GREEDY_MATCHING' ? 'GREEDY MATCHING' : algorithm === 'HOPCROFT_KARP' ? 'HOPCROFT-KARP' : algorithm === 'HAMILTON_PATH' ? 'HAMILTON CYCLE' : algorithm.replace(/_/g, ' ')}</span>
+          <span>{(algorithm === 'EULER' || algorithm === 'EULER_AD') ? 'EULER TOUR' : algorithm === 'GREEDY_MATCHING' ? 'GREEDY MATCHING' : algorithm === 'HOPCROFT_KARP' ? 'HOPCROFT-KARP' : algorithm === 'FLOYD_WARSHALL' ? 'FLOYD-WARSHALL' : algorithm === 'HAMILTON_PATH' ? 'HAMILTON CYCLE' : algorithm.replace(/_/g, ' ')}</span>
         </div>
         {runtime && (
              <span className={`text-xs ${isLight ? 'text-blue-950 font-bold' : 'text-blue-300'}`}>
@@ -243,20 +247,61 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
             // For empty lines (spacers)
             if (!item.text) return <div key={index} className="h-4" />;
             
+            const renderDVar = (supText: string, subText: string) => (
+              <span className="inline-flex items-center align-middle mx-[1px]">
+                <span>d</span>
+                <span className="inline-flex flex-col leading-[1.05] text-[0.68em] ml-[1px] -my-1">
+                  <span>{supText}</span>
+                  <span>{subText}</span>
+                </span>
+              </span>
+            );
+
             return (
               <div
                 key={index}
                 ref={isFirstActive ? activeRef : null}
                 className={clsx(
                   "px-2 py-1 rounded transition-colors duration-200",
+                  algorithm === AlgorithmType.FLOYD_WARSHALL && item.text === 'INIT_PIECEWISE' && "flex items-center",
                   isActive 
                     ? (isLight ? "pseudocode-line-active bg-amber-100 text-black border-l-4 border-amber-600 font-semibold shadow-sm" : "bg-yellow-900/60 text-yellow-200 border-l-2 border-yellow-500 font-semibold") 
                     : (isLight ? "pseudocode-line text-black font-normal hover:bg-slate-100 border-l-4 border-white hover:border-slate-100" : "text-slate-400 hover:bg-slate-700/30")
                 )}
                 style={{ paddingLeft: `${item.indent * 12 + 8}px` }}
               >
-                <span className={`pseudocode-line-num inline-block w-6 select-none text-[10px] mr-2 font-mono ${isLight ? 'text-slate-500 font-medium' : 'text-slate-600'}`}>{item.line}</span>
-                {algorithm === AlgorithmType.EULER_AD
+                <span className={`pseudocode-line-num inline-block w-6 shrink-0 select-none text-[10px] mr-2 font-mono ${isLight ? 'text-slate-500 font-medium' : 'text-slate-600'}`}>{item.line}</span>
+                {algorithm === AlgorithmType.FLOYD_WARSHALL && item.text === 'INIT_PIECEWISE' ? (
+                  <div className="inline-flex items-center justify-between flex-1 gap-3 flex-wrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>{renderDVar('0', 'u,v')} ←</span>
+                      <svg width="10" height="58" viewBox="0 0 10 58" className="shrink-0 overflow-visible" aria-hidden="true">
+                        <path
+                          d="M 9 2 C 4 2, 4 6, 4 12 L 4 23 C 4 27, 2 29, 0 29 C 2 29, 4 31, 4 35 L 4 46 C 4 52, 4 56, 9 56"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <div className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 text-[13px] leading-tight">
+                        <span>0</span>
+                        <span>falls u = v ist,</span>
+                        <span>c(u, v)</span>
+                        <span>falls (u, v) ∈ E ist,</span>
+                        <span>∞</span>
+                        <span>sonst</span>
+                      </div>
+                    </div>
+                    <span className={clsx("italic text-xs ml-auto", isLight ? "text-slate-500" : "text-slate-500")}>
+                      ▷ Initialisierung
+                    </span>
+                  </div>
+                ) : algorithm === AlgorithmType.FLOYD_WARSHALL && item.text === 'UPDATE_FORMULA' ? (
+                  <span>
+                    {renderDVar('i', 'u,v')} ← min&#123;{renderDVar('i−1', 'u,v')}, {renderDVar('i−1', 'u,i')} + {renderDVar('i−1', 'i,v')}&#125;
+                  </span>
+                ) : algorithm === AlgorithmType.EULER_AD
                   ? item.text.split(/(vₗ₊₁|vₗ|v₀|v₁)/g).map((part, i) => {
                       if (part === 'vₗ₊₁') return <React.Fragment key={i}>v<sub className="text-[0.75em] leading-none">ℓ+1</sub></React.Fragment>;
                       if (part === 'vₗ') return <React.Fragment key={i}>v<sub className="text-[0.75em] leading-none">ℓ</sub></React.Fragment>;

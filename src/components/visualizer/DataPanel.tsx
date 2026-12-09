@@ -664,6 +664,434 @@ const UnionFindArrayListsVisualizer: React.FC<{ step: AlgorithmStep }> = ({ step
 };
 
 
+// --- INTERNAL COMPONENT: FLOYD-WARSHALL DP TABLES & CASE PANEL ---
+const FloydWarshallPanel: React.FC<{ step: AlgorithmStep }> = ({ step }) => {
+    const { isLight } = useAlgorithmsTheme();
+    const fw = step.floydWarshall;
+    if (!fw) return null;
+
+    const {
+        nodeOrder,
+        iteration,
+        u,
+        v,
+        iNode,
+        prevMatrix,
+        currMatrix,
+        improvedCells = [],
+        chosenCase,
+        withoutIVal,
+        uToIVal,
+        iToVVal,
+        withIVal,
+        forbiddenNodes,
+    } = fw;
+
+    const fmtVal = (val: number | null | undefined) => {
+        if (val === null || val === undefined) return '·';
+        if (val === Infinity) return '∞';
+        return String(val);
+    };
+
+    const renderD = (supText: string | number, subText?: string) => (
+        <span className="inline-flex items-center align-middle font-mono">
+            <span>d</span>
+            {subText ? (
+                <span className="inline-flex flex-col leading-[1.0] text-[0.7em] ml-[1px]">
+                    <span>{supText}</span>
+                    <span>{subText}</span>
+                </span>
+            ) : (
+                <sup className="text-[0.75em] leading-none ml-[1px]">{supText}</sup>
+            )}
+        </span>
+    );
+
+    const isInit = iteration === 0;
+    const isComplete = step.lineNumber === 6;
+    const prevIterLabel = isInit ? 'i−1' : String(iteration - 1);
+    const currIterLabel = String(iteration);
+
+    const renderMatrix = (
+        kind: 'prev' | 'curr',
+        matrix: (number | null)[][],
+        title: React.ReactNode,
+        subtitle: string
+    ) => {
+        const isPrev = kind === 'prev';
+        const isInactivePrev = isPrev && isInit;
+
+        return (
+            <div
+                className={clsx(
+                    'flex-1 min-w-[245px] rounded-lg border overflow-hidden flex flex-col',
+                    isLight ? 'bg-slate-50/70 border-slate-200' : 'bg-slate-900/50 border-slate-700/80'
+                )}
+            >
+                <div
+                    className={clsx(
+                        'px-3 py-1.5 border-b flex items-center justify-between text-xs font-bold',
+                        isLight ? 'bg-slate-100 border-slate-200 text-slate-800' : 'bg-slate-900/90 border-slate-700/80 text-slate-200'
+                    )}
+                >
+                    <div className="flex items-center gap-1.5">
+                        <span className={isPrev ? (isLight ? 'text-sky-700' : 'text-sky-400') : (isLight ? 'text-indigo-700' : 'text-indigo-400')}>
+                            {title}
+                        </span>
+                    </div>
+                    <span className={clsx('text-[10px] font-mono uppercase tracking-wider', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                        {subtitle}
+                    </span>
+                </div>
+
+                <div className="p-2 overflow-x-auto">
+                    <table className="w-full border-collapse table-fixed text-center font-mono text-xs">
+                        <thead>
+                            <tr>
+                                <th
+                                    className={clsx(
+                                        'h-7 text-[10px] font-semibold border-b border-r',
+                                        isLight ? 'text-slate-500 border-slate-200 bg-slate-100/80' : 'text-slate-400 border-slate-700/80 bg-slate-900/40'
+                                    )}
+                                >
+                                    u\v
+                                </th>
+                                {nodeOrder.map((colNode) => {
+                                    const isColV = v === colNode;
+                                    const isColI = iNode === colNode;
+                                    const isForbidden = forbiddenNodes.includes(colNode);
+                                    return (
+                                        <th
+                                            key={colNode}
+                                            className={clsx(
+                                                'h-7 text-[11px] font-bold border-b transition-colors',
+                                                isLight ? 'border-slate-200' : 'border-slate-700/80',
+                                                isColV
+                                                    ? (isLight ? 'bg-purple-100 text-purple-900' : 'bg-purple-900/40 text-purple-200')
+                                                    : isColI
+                                                        ? (isLight ? 'bg-amber-100 text-amber-900' : 'bg-amber-900/35 text-amber-200')
+                                                        : isForbidden
+                                                            ? (isLight ? 'bg-red-50 text-red-700' : 'bg-red-950/40 text-red-300')
+                                                            : (isLight ? 'bg-slate-100/60 text-slate-700' : 'bg-slate-900/30 text-slate-300')
+                                            )}
+                                        >
+                                            {colNode}
+                                        </th>
+                                    );
+                                })}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {nodeOrder.map((rowNode, rIdx) => {
+                                const isRowU = u === rowNode;
+                                const isRowI = iNode === rowNode;
+                                const isForbidden = forbiddenNodes.includes(rowNode);
+
+                                return (
+                                    <tr key={rowNode}>
+                                        <th
+                                            className={clsx(
+                                                'h-7 text-[11px] font-bold border-r transition-colors',
+                                                isLight ? 'border-slate-200' : 'border-slate-700/80',
+                                                isRowU
+                                                    ? (isLight ? 'bg-blue-100 text-blue-900' : 'bg-blue-900/40 text-blue-200')
+                                                    : isRowI
+                                                        ? (isLight ? 'bg-amber-100 text-amber-900' : 'bg-amber-900/35 text-amber-200')
+                                                        : isForbidden
+                                                            ? (isLight ? 'bg-red-50 text-red-700' : 'bg-red-950/40 text-red-300')
+                                                            : (isLight ? 'bg-slate-100/60 text-slate-700' : 'bg-slate-900/30 text-slate-300')
+                                            )}
+                                        >
+                                            {rowNode}
+                                        </th>
+                                        {nodeOrder.map((colNode, cIdx) => {
+                                            const val = matrix[rIdx]?.[cIdx];
+                                            const isTargetUV = u === rowNode && v === colNode;
+                                            const isViaSource = Boolean(
+                                                isPrev &&
+                                                chosenCase &&
+                                                iNode &&
+                                                ((rowNode === u && colNode === iNode) || (rowNode === iNode && colNode === v))
+                                            );
+                                            const isWithoutSource = Boolean(isPrev && chosenCase && isTargetUV);
+                                            const isImprovedEarlier = !isPrev && improvedCells.includes(`${rowNode}-${colNode}`);
+
+                                            let cellClass = isLight
+                                                ? 'bg-white text-slate-800 border-slate-200'
+                                                : 'bg-slate-800/40 text-slate-200 border-slate-700/50';
+
+                                            if (isInactivePrev || val === null) {
+                                                cellClass = isLight
+                                                    ? 'bg-slate-50 text-slate-300 border-slate-200'
+                                                    : 'bg-slate-900/20 text-slate-600 border-slate-800';
+                                            } else if (isPrev && chosenCase) {
+                                                if (isWithoutSource && isViaSource) {
+                                                    cellClass = chosenCase === 'with_i'
+                                                        ? (isLight
+                                                            ? 'bg-emerald-200 text-emerald-950 font-extrabold border-emerald-500 ring-2 ring-inset ring-sky-500'
+                                                            : 'bg-emerald-500/35 text-emerald-100 font-extrabold border-emerald-400 ring-2 ring-inset ring-sky-400')
+                                                        : (isLight
+                                                            ? 'bg-sky-200 text-sky-950 font-extrabold border-sky-500 ring-2 ring-inset ring-amber-500'
+                                                            : 'bg-sky-500/35 text-sky-100 font-extrabold border-sky-400 ring-2 ring-inset ring-amber-400');
+                                                } else if (isWithoutSource) {
+                                                    cellClass = chosenCase === 'without_i'
+                                                        ? (isLight
+                                                            ? 'bg-sky-200 text-sky-950 font-extrabold border-sky-500 ring-2 ring-inset ring-sky-500'
+                                                            : 'bg-sky-500/35 text-sky-100 font-extrabold border-sky-400 ring-2 ring-inset ring-sky-400')
+                                                        : (isLight
+                                                            ? 'bg-sky-50 text-sky-800 font-bold border-sky-300'
+                                                            : 'bg-sky-900/25 text-sky-300 font-bold border-sky-700');
+                                                } else if (isViaSource) {
+                                                    cellClass = chosenCase === 'with_i'
+                                                        ? (isLight
+                                                            ? 'bg-emerald-200 text-emerald-950 font-extrabold border-emerald-500 ring-2 ring-inset ring-emerald-500'
+                                                            : 'bg-emerald-500/35 text-emerald-100 font-extrabold border-emerald-400 ring-2 ring-inset ring-emerald-400')
+                                                        : (isLight
+                                                            ? 'bg-amber-100 text-amber-900 font-bold border-amber-400'
+                                                            : 'bg-amber-500/25 text-amber-200 font-bold border-amber-500/70');
+                                                }
+                                            } else if (!isPrev && isTargetUV && chosenCase) {
+                                                cellClass = chosenCase === 'with_i'
+                                                    ? (isLight
+                                                        ? 'bg-emerald-200 text-emerald-950 font-extrabold border-emerald-500 ring-2 ring-inset ring-emerald-500'
+                                                        : 'bg-emerald-500/35 text-emerald-100 font-extrabold border-emerald-400 ring-2 ring-inset ring-emerald-400')
+                                                    : (isLight
+                                                        ? 'bg-sky-200 text-sky-950 font-extrabold border-sky-500 ring-2 ring-inset ring-sky-500'
+                                                        : 'bg-sky-500/35 text-sky-100 font-extrabold border-sky-400 ring-2 ring-inset ring-sky-400');
+                                            } else if (isImprovedEarlier) {
+                                                cellClass = isLight
+                                                    ? 'bg-emerald-50 text-emerald-800 font-bold border-emerald-200'
+                                                    : 'bg-emerald-900/20 text-emerald-300 font-bold border-emerald-800/50';
+                                            } else if (val === Infinity) {
+                                                cellClass = isLight
+                                                    ? 'bg-white text-slate-400 border-slate-200'
+                                                    : 'bg-slate-800/40 text-slate-500 border-slate-700/50';
+                                            }
+
+                                            return (
+                                                <td
+                                                    key={colNode}
+                                                    className={clsx(
+                                                        'h-7 border transition-colors duration-150',
+                                                        cellClass
+                                                    )}
+                                                >
+                                                    {isInactivePrev ? '—' : fmtVal(val)}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        );
+    };
+
+    const currentResult = chosenCase === 'with_i' ? withIVal : withoutIVal;
+
+    return (
+        <div
+            className={clsx(
+                'rounded-xl border overflow-hidden flex flex-col w-full',
+                isLight ? 'bg-white border-slate-300 shadow-sm' : 'bg-slate-800 border-slate-700'
+            )}
+        >
+            {/* Header */}
+            <div
+                className={clsx(
+                    'px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2',
+                    isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900 border-slate-700'
+                )}
+            >
+                <div className={clsx('text-xs font-extrabold uppercase tracking-wider flex items-center gap-2', isLight ? 'text-indigo-800' : 'text-indigo-400')}>
+                    <span>{isInit ? 'DP Table' : 'DP Tables'}</span>
+                    <span className={clsx('normal-case font-mono text-[11px] font-semibold', isLight ? 'text-slate-600' : 'text-slate-400')}>
+                        {isInit ? <>({renderD('0')})</> : <>({renderD('i−1')} &amp; {renderD('i')})</>}
+                    </span>
+                </div>
+
+                <div className="flex items-center gap-2 text-[11px] font-mono">
+                    <span
+                        className={clsx(
+                            'px-2 py-0.5 rounded border font-bold',
+                            isLight ? 'bg-white border-slate-300 text-slate-800' : 'bg-slate-800 border-slate-600 text-slate-200'
+                        )}
+                    >
+                        {isInit ? 'i = 0 (Init)' : isComplete ? `Done (i = ${iteration})` : `i = ${iteration}`}
+                    </span>
+                    {forbiddenNodes.length > 0 ? (
+                        <span
+                            className={clsx(
+                                'px-2 py-0.5 rounded border font-semibold',
+                                isLight ? 'bg-red-50 border-red-300 text-red-800' : 'bg-red-950/50 border-red-800/70 text-red-300'
+                            )}
+                        >
+                            Forbidden: &#123;{forbiddenNodes.join(', ')}&#125;
+                        </span>
+                    ) : (
+                        <span
+                            className={clsx(
+                                'px-2 py-0.5 rounded border font-semibold',
+                                isLight ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-emerald-950/50 border-emerald-800/70 text-emerald-300'
+                            )}
+                        >
+                            All nodes allowed
+                        </span>
+                    )}
+                </div>
+            </div>
+
+            <div className="p-4 flex flex-col gap-4">
+                {/* Update Case Comparison Box */}
+                {chosenCase && u && v && iNode ? (
+                    <div
+                        className={clsx(
+                            'rounded-lg border p-3 flex flex-col gap-2.5',
+                            isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-900/50 border-slate-700/80'
+                        )}
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                            <div className={clsx('font-bold', isLight ? 'text-slate-900' : 'text-slate-100')}>
+                                {renderD(currIterLabel, `${u},${v}`)} ← min&#123;{renderD(prevIterLabel, `${u},${v}`)}, {renderD(prevIterLabel, `${u},${iNode}`)} + {renderD(prevIterLabel, `${iNode},${v}`)}&#125; ={' '}
+                                <span className={chosenCase === 'with_i' ? (isLight ? 'text-emerald-700' : 'text-emerald-400') : (isLight ? 'text-sky-700' : 'text-sky-400')}>
+                                    {fmtVal(currentResult)}
+                                </span>
+                            </div>
+                            <span
+                                className={clsx(
+                                    'px-2 py-0.5 rounded-full text-[11px] font-sans font-bold border',
+                                    chosenCase === 'with_i'
+                                        ? (isLight ? 'bg-emerald-100 border-emerald-400 text-emerald-900' : 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300')
+                                        : (isLight ? 'bg-sky-100 border-sky-400 text-sky-900' : 'bg-sky-500/20 border-sky-500/60 text-sky-300')
+                                )}
+                            >
+                                {chosenCase === 'with_i'
+                                    ? `Case Chosen: Using node ${iNode}`
+                                    : `Case Chosen: Not using node ${iNode}`}
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {/* Case 1: Not using node i */}
+                            <div
+                                className={clsx(
+                                    'rounded-lg border px-3 py-2 flex flex-col gap-1 transition-all',
+                                    chosenCase === 'without_i'
+                                        ? (isLight
+                                            ? 'bg-sky-50 border-sky-500 ring-1 ring-sky-400 text-sky-950 shadow-sm'
+                                            : 'bg-sky-900/30 border-sky-400 ring-1 ring-sky-400/50 text-sky-100')
+                                        : (isLight
+                                            ? 'bg-white border-slate-200 text-slate-500 opacity-75'
+                                            : 'bg-slate-800/40 border-slate-700/70 text-slate-400 opacity-75')
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold uppercase tracking-wide">
+                                        Not using node {iNode}
+                                    </span>
+                                    {chosenCase === 'without_i' && (
+                                        <span className={clsx('text-[10px] font-extrabold px-1.5 py-0.5 rounded', isLight ? 'bg-sky-600 text-white' : 'bg-sky-500 text-slate-950')}>
+                                            ✓ CHOSEN
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="font-mono text-xs font-bold">
+                                    {renderD(prevIterLabel, `${u},${v}`)} = {fmtVal(withoutIVal)}
+                                </div>
+                            </div>
+
+                            {/* Case 2: Using node i */}
+                            <div
+                                className={clsx(
+                                    'rounded-lg border px-3 py-2 flex flex-col gap-1 transition-all',
+                                    chosenCase === 'with_i'
+                                        ? (isLight
+                                            ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-400 text-emerald-950 shadow-sm'
+                                            : 'bg-emerald-900/30 border-emerald-400 ring-1 ring-emerald-400/50 text-emerald-100')
+                                        : (isLight
+                                            ? 'bg-white border-slate-200 text-slate-500 opacity-75'
+                                            : 'bg-slate-800/40 border-slate-700/70 text-slate-400 opacity-75')
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold uppercase tracking-wide">
+                                        Using node {iNode}
+                                    </span>
+                                    {chosenCase === 'with_i' && (
+                                        <span className={clsx('text-[10px] font-extrabold px-1.5 py-0.5 rounded', isLight ? 'bg-emerald-600 text-white' : 'bg-emerald-500 text-slate-950')}>
+                                            ✓ CHOSEN
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="font-mono text-xs font-bold">
+                                    {renderD(prevIterLabel, `${u},${iNode}`)} + {renderD(prevIterLabel, `${iNode},${v}`)} = {fmtVal(uToIVal)} + {fmtVal(iToVVal)} = {fmtVal(withIVal)}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    <div
+                        className={clsx(
+                            'rounded-lg border px-3 py-2.5 text-xs',
+                            isLight ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-slate-900/40 border-slate-700/80 text-slate-300'
+                        )}
+                    >
+                        {isInit ? (
+                            <span>
+                                Initialized {renderD('0')}: diagonal entries are <strong className="font-mono">0</strong>, direct edges use <strong className="font-mono">c(u, v)</strong>, and all other pairs are <strong className="font-mono">∞</strong>. No intermediate nodes are allowed yet.
+                            </span>
+                        ) : isComplete ? (
+                            <span>
+                                Algorithm finished: {renderD(currIterLabel)} contains all-pairs shortest path distances using intermediate nodes from <strong className="font-mono">&#123;{nodeOrder.join(', ')}&#125;</strong>.
+                            </span>
+                        ) : (
+                            <span>
+                                Starting iteration <strong className="font-mono">i = {iteration}</strong>: node <strong className="font-mono">{iNode}</strong> is now allowed as an intermediate node. Computing {renderD(currIterLabel)} from {renderD(prevIterLabel)}.
+                            </span>
+                        )}
+                    </div>
+                )}
+
+                {/* Two 2D Tables: i-1 (Previous) and i (Current); hide i-1 on initial step */}
+                <div className="flex flex-wrap gap-4">
+                    {!isInit && renderMatrix(
+                        'prev',
+                        prevMatrix,
+                        <>{renderD(prevIterLabel)} (Previous)</>,
+                        `i − 1 = ${iteration - 1}`
+                    )}
+                    {renderMatrix(
+                        'curr',
+                        currMatrix,
+                        <>{renderD(currIterLabel)} ({isInit ? 'Initial' : isComplete ? 'Final' : 'Current'})</>,
+                        `i = ${iteration}`
+                    )}
+                </div>
+
+                {/* Compact Legend */}
+                <div className={clsx('flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] pt-1 border-t', isLight ? 'border-slate-200 text-slate-600' : 'border-slate-700/60 text-slate-400')}>
+                    <div className="flex items-center gap-1.5">
+                        <span className={clsx('w-3 h-3 rounded border', isLight ? 'bg-sky-200 border-sky-500' : 'bg-sky-500/35 border-sky-400')} />
+                        <span>Not using i ({renderD('i−1', 'u,v')})</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <span className={clsx('w-3 h-3 rounded border', isLight ? 'bg-emerald-200 border-emerald-500' : 'bg-emerald-500/35 border-emerald-400')} />
+                        <span>Using i chosen / improved</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <span className={clsx('w-3 h-3 rounded border', isLight ? 'bg-amber-100 border-amber-400' : 'bg-amber-500/25 border-amber-500/70')} />
+                        <span>Using i compared (not chosen)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
 const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode = 'TIMESTAMPS', kruskalMode = 'HIGH_LEVEL', kruskalUFType = 'TREES' }) => {
   const { isLight } = useAlgorithmsTheme();
   const listRef = useRef<HTMLDivElement>(null);
@@ -788,6 +1216,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
 
 
   const isBellman = algorithm === AlgorithmType.BELLMAN_FORD;
+  const isFloydWarshall = algorithm === AlgorithmType.FLOYD_WARSHALL;
   const isKruskal = algorithm === AlgorithmType.KRUSKAL;
   const isEuler = algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD;
   const isGreedyMatching = algorithm === AlgorithmType.GREEDY_MATCHING;
@@ -803,6 +1232,14 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
   const isMinHeapAlgo = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.PRIM;
   const isKruskalHighLevel = isKruskal && kruskalMode === 'HIGH_LEVEL';
   const topSectionClass = isBellman ? 'flex' : (isKruskalHighLevel ? 'grid grid-cols-3 gap-4' : (isEuler || isGreedyMatching || isHopcroftKarp || isColoringAlgorithm || isFordFulkerson || isLongPath || isHamiltonPath || isMinEdgeCut ? 'flex flex-col gap-4' : (isMinHeapAlgo ? 'grid grid-cols-[1.45fr_0.55fr] gap-4' : 'grid grid-cols-2 gap-4')));
+
+  if (isFloydWarshall) {
+    return (
+      <div className="flex flex-col gap-4">
+        <FloydWarshallPanel step={step} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">

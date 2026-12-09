@@ -1206,6 +1206,327 @@ export const calculateBellmanFordSteps = (graph: Graph, startNodeId: string): Al
   return steps;
 }
 
+// --- FLOYD-WARSHALL GRAPH GENERATOR (Always Directed, 6 Nodes, No Negative Cycles) ---
+export const generateFloydWarshallGraph = (width: number, height: number): Graph => {
+  const nodes: Node[] = [];
+  const edges: Edge[] = [];
+  const labels = ["1", "2", "3", "4", "5", "6"];
+
+  // Clean 6-node hexagonal layout leaving generous room for top legend & bottom toast
+  const layout = [
+    { x: 0.14, y: 0.43 }, // Node 1 - Middle Left
+    { x: 0.36, y: 0.18 }, // Node 2 - Top Left-Center
+    { x: 0.36, y: 0.67 }, // Node 3 - Bottom Left-Center
+    { x: 0.64, y: 0.18 }, // Node 4 - Top Right-Center
+    { x: 0.64, y: 0.67 }, // Node 5 - Bottom Right-Center
+    { x: 0.86, y: 0.43 }, // Node 6 - Middle Right
+  ];
+
+  for (let i = 0; i < 6; i++) {
+    nodes.push({
+      id: labels[i],
+      label: labels[i],
+      x: layout[i].x * width,
+      y: layout[i].y * height,
+    });
+  }
+
+  // Planar candidate pairs (choose 1 of the 2 center diagonals randomly so edges never cross)
+  const useDiag25 = Math.random() < 0.5;
+  const undirectedPairs: [string, string][] = [
+    ["1", "2"],
+    ["1", "3"],
+    ["2", "3"],
+    ["2", "4"],
+    ["3", "5"],
+    ["4", "5"],
+    ["4", "6"],
+    ["5", "6"],
+    useDiag25 ? ["2", "5"] : ["3", "4"],
+  ];
+
+  const allCandidates: [string, string][] = [];
+  for (const [a, b] of undirectedPairs) {
+    allCandidates.push([a, b], [b, a]);
+  }
+
+  const hasEdge = (u: string, v: string) => edges.some(e => e.source === u && e.target === v);
+  const addEdge = (u: string, v: string) => {
+    if (!hasEdge(u, v)) {
+      edges.push({
+        source: u,
+        target: v,
+        weight: Math.floor(Math.random() * 9) + 1,
+      });
+    }
+  };
+
+  // Ensure every node has at least 1 outgoing edge and 1 incoming edge
+  for (const node of nodes) {
+    const outCandidates = allCandidates.filter(([u]) => u === node.id);
+    if (!edges.some(e => e.source === node.id) && outCandidates.length > 0) {
+      const [u, v] = outCandidates[Math.floor(Math.random() * outCandidates.length)];
+      addEdge(u, v);
+    }
+    const inCandidates = allCandidates.filter(([, v]) => v === node.id);
+    if (!edges.some(e => e.target === node.id) && inCandidates.length > 0) {
+      const [u, v] = inCandidates[Math.floor(Math.random() * inCandidates.length)];
+      addEdge(u, v);
+    }
+  }
+
+  // Add random directed edges up to 10-12 edges
+  const targetEdgeCount = 10 + Math.floor(Math.random() * 3); // 10, 11, or 12
+  const shuffledCandidates = [...allCandidates].sort(() => Math.random() - 0.5);
+  for (const [u, v] of shuffledCandidates) {
+    if (edges.length >= targetEdgeCount) break;
+    addEdge(u, v);
+  }
+
+  // Assign 2 negative edge weights without creating any negative cycle
+  let validNegativeConfig = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    edges.forEach(e => {
+      e.weight = Math.floor(Math.random() * 9) + 1;
+    });
+
+    const negIndices = new Set<number>();
+    while (negIndices.size < 2 && negIndices.size < edges.length) {
+      negIndices.add(Math.floor(Math.random() * edges.length));
+    }
+
+    negIndices.forEach(idx => {
+      edges[idx].weight = -1 * (Math.floor(Math.random() * 4) + 1); // -1 to -4
+    });
+
+    if (!hasNegativeCycle(nodes, edges)) {
+      validNegativeConfig = true;
+      break;
+    }
+  }
+
+  // Deterministic safe fallback: negate up to 2 edges one by one only if no negative cycle is introduced
+  if (!validNegativeConfig) {
+    edges.forEach(e => {
+      e.weight = Math.floor(Math.random() * 8) + 2;
+    });
+    let negCount = 0;
+    for (const e of edges) {
+      if (negCount >= 2) break;
+      const orig = e.weight;
+      e.weight = -1 * (Math.floor(Math.random() * 2) + 1);
+      if (hasNegativeCycle(nodes, edges)) {
+        e.weight = orig;
+      } else {
+        negCount++;
+      }
+    }
+  }
+
+  // Final safety guarantee: strictly no negative cycles
+  if (hasNegativeCycle(nodes, edges)) {
+    edges.forEach(e => {
+      if (e.weight < 0) e.weight = Math.abs(e.weight);
+    });
+  }
+
+  return {
+    nodes,
+    edges,
+    isDirected: true,
+    hasUniqueWeights: false,
+  };
+};
+
+// --- FLOYD-WARSHALL SOLVER ---
+export const calculateFloydWarshallSteps = (graph: Graph): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
+  const sortedNodes = [...graph.nodes].sort((a, b) => {
+    const aNum = parseInt(a.id, 10);
+    const bNum = parseInt(b.id, 10);
+    if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
+    return a.id.localeCompare(b.id);
+  });
+
+  const nodeOrder = sortedNodes.map(n => n.id);
+  const n = nodeOrder.length;
+  const indexOf = new Map<string, number>();
+  nodeOrder.forEach((id, idx) => indexOf.set(id, idx));
+
+  const superscripts = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+  const sup = (num: number) => num.toString().split('').map(d => superscripts[parseInt(d, 10)] ?? d).join('');
+  const fmt = (val: number) => (val === Infinity ? '∞' : `${val}`);
+  const cloneMatrix = (m: (number | null)[][]) => m.map(row => [...row]);
+
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    description: string,
+    fw: NonNullable<AlgorithmStep['floydWarshall']>,
+    currentNodeId: string | null = null,
+    currentNeighborId: string | null = null
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description,
+      distances: {},
+      parents: {},
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [],
+      queue: [],
+      stack: [],
+      processedSet: [],
+      currentNodeId,
+      currentNeighborId,
+      activeEdge: null,
+      floydWarshall: fw,
+    });
+  };
+
+  // Line 1: Initialize d^0
+  const d0: number[][] = Array.from({ length: n }, (_, u) =>
+    Array.from({ length: n }, (_, v) => (u === v ? 0 : Infinity))
+  );
+  const initialPaths: string[][][] = Array.from({ length: n }, (_, u) =>
+    Array.from({ length: n }, (_, v) => (u === v ? [nodeOrder[u]] : []))
+  );
+
+  for (const e of graph.edges) {
+    const uIdx = indexOf.get(e.source);
+    const vIdx = indexOf.get(e.target);
+    if (uIdx !== undefined && vIdx !== undefined && e.weight < d0[uIdx][vIdx]) {
+      d0[uIdx][vIdx] = e.weight;
+      initialPaths[uIdx][vIdx] = [e.source, e.target];
+    }
+  }
+
+  const nullMatrix = (): (number | null)[][] => Array.from({ length: n }, () => Array(n).fill(null));
+
+  pushStep(
+    1,
+    `Initialize d⁰ (0 if u = v, c(u,v) if edge, else ∞)`,
+    {
+      nodeOrder,
+      iteration: 0,
+      prevMatrix: nullMatrix(),
+      currMatrix: cloneMatrix(d0),
+      improvedCells: [],
+      forbiddenNodes: [...nodeOrder],
+    }
+  );
+
+  let prevDist: number[][] = d0;
+  let prevPaths: string[][][] = initialPaths;
+  let lastPrevDist: number[][] = d0;
+
+  // Line 2: for i <- 1, ..., n do
+  for (let iIdx = 0; iIdx < n; iIdx++) {
+    const i = iIdx + 1;
+    const iNode = nodeOrder[iIdx];
+    const forbiddenNodes = nodeOrder.slice(iIdx + 1);
+    const currDist: (number | null)[][] = nullMatrix();
+    const currPaths: string[][][] = Array.from({ length: n }, () =>
+      Array.from({ length: n }, () => [])
+    );
+    const improvedCells: string[] = [];
+
+    pushStep(
+      2,
+      forbiddenNodes.length > 0
+        ? `Iteration i = ${i}: node ${iNode} allowed (forbidden: ${forbiddenNodes.join(',')})`
+        : `Iteration i = ${i}: node ${iNode} allowed (all nodes allowed)`,
+      {
+        nodeOrder,
+        iteration: i,
+        iNode,
+        prevMatrix: cloneMatrix(prevDist),
+        currMatrix: cloneMatrix(currDist),
+        improvedCells: [],
+        forbiddenNodes: [...forbiddenNodes],
+      },
+      iNode
+    );
+
+    // Line 3 & 4: for u <- 1..n do, for v <- 1..n do
+    for (let uIdx = 0; uIdx < n; uIdx++) {
+      const uNode = nodeOrder[uIdx];
+      for (let vIdx = 0; vIdx < n; vIdx++) {
+        const vNode = nodeOrder[vIdx];
+
+        const withoutIVal = prevDist[uIdx][vIdx];
+        const uToIVal = prevDist[uIdx][iIdx];
+        const iToVVal = prevDist[iIdx][vIdx];
+        const withIVal = (uToIVal === Infinity || iToVVal === Infinity) ? Infinity : uToIVal + iToVVal;
+
+        const useI = withIVal < withoutIVal;
+        const chosenCase: 'with_i' | 'without_i' = useI ? 'with_i' : 'without_i';
+        const newVal = useI ? withIVal : withoutIVal;
+
+        currDist[uIdx][vIdx] = newVal;
+
+        if (useI) {
+          improvedCells.push(`${uNode}-${vNode}`);
+          currPaths[uIdx][vIdx] = [...prevPaths[uIdx][iIdx], ...prevPaths[iIdx][vIdx].slice(1)];
+        } else {
+          currPaths[uIdx][vIdx] = [...prevPaths[uIdx][vIdx]];
+        }
+
+        const chosenPath = currPaths[uIdx][vIdx].length >= 2 ? [...currPaths[uIdx][vIdx]] : [];
+        const desc = useI
+          ? `d${sup(i)}[${uNode},${vNode}] ← ${fmt(newVal)} (using i=${iNode}: ${fmt(uToIVal)} + ${fmt(iToVVal)} < ${fmt(withoutIVal)})`
+          : `d${sup(i)}[${uNode},${vNode}] ← ${fmt(newVal)} (not using i=${iNode}: ${fmt(withoutIVal)} ≤ ${fmt(withIVal)})`;
+
+        pushStep(
+          5,
+          desc,
+          {
+            nodeOrder,
+            iteration: i,
+            u: uNode,
+            v: vNode,
+            iNode,
+            prevMatrix: cloneMatrix(prevDist),
+            currMatrix: cloneMatrix(currDist),
+            improvedCells: [...improvedCells],
+            chosenCase,
+            withoutIVal,
+            uToIVal,
+            iToVVal,
+            withIVal,
+            forbiddenNodes: [...forbiddenNodes],
+            chosenPath,
+          },
+          uNode,
+          vNode
+        );
+      }
+    }
+
+    lastPrevDist = prevDist;
+    prevDist = currDist as number[][];
+    prevPaths = currPaths;
+  }
+
+  // Line 6: return d
+  pushStep(
+    6,
+    `Algorithm Complete: Return d${sup(n)} (All-Pairs Shortest Paths).`,
+    {
+      nodeOrder,
+      iteration: n,
+      prevMatrix: cloneMatrix(lastPrevDist),
+      currMatrix: cloneMatrix(prevDist),
+      improvedCells: [],
+      forbiddenNodes: [],
+    }
+  );
+
+  return steps;
+};
+
 // --- PRIM SOLVER (HIGH-LEVEL) ---
 export const calculatePrimSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];
