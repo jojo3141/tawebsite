@@ -27,6 +27,7 @@ export enum AlgorithmType {
   DFS = 'DFS',
   BELLMAN_FORD = 'BELLMAN_FORD',
   FLOYD_WARSHALL = 'FLOYD_WARSHALL',
+  JOHNSON = 'JOHNSON',
   PRIM = 'PRIM',
   KRUSKAL = 'KRUSKAL',
   TARJAN = 'TARJAN',
@@ -223,6 +224,29 @@ export interface AlgorithmStep {
     withIVal?: number;
     forbiddenNodes: string[];
     chosenPath?: string[];
+  };
+
+  // Johnson Specific
+  johnson?: {
+    nodeOrder: string[]; // ["1", "2", "3", "4", "5", "6"]
+    phase: 'ADD_Z_NODE' | 'ADD_Z_EDGES' | 'BELLMAN_FORD' | 'REWEIGHT' | 'DIJKSTRA' | 'TRANSFORM' | 'DONE';
+    heights?: Record<string, number>;
+    bfParents?: Record<string, string | null>;
+    reweightedEdges?: Record<string, number>; // "source-target" -> c'(source, target)
+    activeReweightEdge?: {
+      source: string;
+      target: string;
+      origWeight: number;
+      hU: number;
+      hV: number;
+      newWeight: number;
+    };
+    activeSource?: string; // Current source node u during DIJKSTRA
+    dijkstraParents?: Record<string, string | null>;
+    dijkstraDistances?: Record<string, number>;
+    useReweightedGraph: boolean;
+    distanceMatrix: (number | null)[][]; // 6x6 matrix (d' during DIJKSTRA, d during TRANSFORM/DONE)
+    prevDistanceMatrix?: (number | null)[][]; // d' kept during TRANSFORM to show d' -> d
   };
 }
 
@@ -444,6 +468,19 @@ export const PSEUDOCODE_FLOYD_WARSHALL = [
   { line: 4, text: "for v ← 1, ..., n do", indent: 4 },
   { line: 5, text: "UPDATE_FORMULA", indent: 6 },
   { line: 6, text: "return d", indent: 0 },
+];
+
+export const PSEUDOCODE_JOHNSON = [
+  { line: 1, text: "add new node z", indent: 0 },
+  { line: 2, text: "add directed edges (z, v) of weight 0 for all v ∈ V", indent: 0 },
+  { line: 3, text: "run Bellman-Ford from z:  h(v) ← dist(z, v)", indent: 0 },
+  { line: 4, text: "for each edge (u, v) ∈ E do", indent: 0 },
+  { line: 5, text: "c'(u, v) ← c(u, v) + h(u) − h(v)", indent: 2 },
+  { line: 6, text: "for each u ∈ V do", indent: 0 },
+  { line: 7, text: "d'[u, ·] ← Dijkstra(G, c', u)", indent: 2 },
+  { line: 8, text: "for all u, v ∈ V do", indent: 0 },
+  { line: 9, text: "d[u, v] ← d'[u, v] − h(u) + h(v)", indent: 2 },
+  { line: 10, text: "return d", indent: 0 },
 ];
 
 export type PrimMode = 'HIGH_LEVEL' | 'DETAILED';

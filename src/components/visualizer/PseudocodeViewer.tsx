@@ -7,6 +7,7 @@ import {
     PSEUDOCODE_DFS, PSEUDOCODE_DFS_UNDIRECTED, PSEUDOCODE_DFS_TOPO, DFSMode,
     PSEUDOCODE_BELLMAN_FORD, PSEUDOCODE_BELLMAN_FORD_UNDIRECTED,
     PSEUDOCODE_FLOYD_WARSHALL,
+    PSEUDOCODE_JOHNSON,
     PSEUDOCODE_PRIM, PSEUDOCODE_PRIM_DETAILED, PSEUDOCODE_PRIM_DETAILED_EDGE, PrimMode, PrimPQType,
     PSEUDOCODE_KRUSKAL, PSEUDOCODE_KRUSKAL_TREES, PSEUDOCODE_KRUSKAL_ARRAY_LISTS, KruskalMode, KruskalUFType,
     PSEUDOCODE_TARJAN, PSEUDOCODE_EULER, PSEUDOCODE_EULER_AD,
@@ -56,6 +57,7 @@ const ALGORITHM_RUNTIMES: Record<string, string> = {
     [AlgorithmType.DIJKSTRA]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.BELLMAN_FORD]: "\\mathcal{O}(n \\cdot m)",
     [AlgorithmType.FLOYD_WARSHALL]: "\\mathcal{O}(n^3)",
+    [AlgorithmType.JOHNSON]: "\\mathcal{O}(n \\cdot (n + m) \\log n)",
     [AlgorithmType.PRIM]: "\\mathcal{O}((n+m) \\cdot \\log n)",
     [AlgorithmType.KRUSKAL]: "\\mathcal{O}(m \\log m)",
     [AlgorithmType.TARJAN]: "\\mathcal{O}(m)",
@@ -145,6 +147,8 @@ const PseudocodeViewer: React.FC<PseudocodeViewerProps> = ({ activeLine, algorit
           lines = isDirected ? PSEUDOCODE_BELLMAN_FORD : PSEUDOCODE_BELLMAN_FORD_UNDIRECTED;
       } else if (graphAlgo === AlgorithmType.FLOYD_WARSHALL) {
           lines = PSEUDOCODE_FLOYD_WARSHALL;
+      } else if (graphAlgo === AlgorithmType.JOHNSON) {
+          lines = PSEUDOCODE_JOHNSON;
       } else if (graphAlgo === AlgorithmType.PRIM) {
           lines = primMode === 'DETAILED'
             ? (primPQType === 'EDGE' ? PSEUDOCODE_PRIM_DETAILED_EDGE : PSEUDOCODE_PRIM_DETAILED)

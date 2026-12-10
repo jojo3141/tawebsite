@@ -28,7 +28,7 @@ const SearchTreeVisualizer: React.FC<{ step: AlgorithmStep; algorithm: Algorithm
         // Identify valid nodes for the tree
         const validNodes = new Set<string>();
         
-        if (algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD) {
+        if (algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.JOHNSON) {
             Object.entries(step.distances).forEach(([id, d]) => {
                 if (d !== Infinity) validNodes.add(id);
             });
@@ -167,7 +167,11 @@ const SearchTreeVisualizer: React.FC<{ step: AlgorithmStep; algorithm: Algorithm
                         let strokeColor = isLight ? '#94a3b8' : '#64748b';
                         let textColor = isLight ? 'fill-slate-900' : 'fill-slate-200';
 
-                        if (isCurrent) {
+                        if (algorithm === AlgorithmType.JOHNSON && node.id === 'z') {
+                            fillColor = isLight ? '#9333ea' : '#a855f7';
+                            strokeColor = isLight ? '#7e22ce' : '#e9d5ff';
+                            textColor = 'fill-white';
+                        } else if (isCurrent) {
                             fillColor = isLight ? '#d97706' : '#eab308';
                             strokeColor = isLight ? '#b45309' : '#fff';
                             textColor = 'fill-white';
@@ -1092,6 +1096,190 @@ const FloydWarshallPanel: React.FC<{ step: AlgorithmStep }> = ({ step }) => {
 };
 
 
+// --- INTERNAL COMPONENT: JOHNSON SPT & ALL-PAIRS DISTANCE PANEL ---
+const JohnsonPanel: React.FC<{ step: AlgorithmStep }> = ({ step }) => {
+    const { isLight } = useAlgorithmsTheme();
+    const j = step.johnson;
+    if (!j) return null;
+
+    const {
+        nodeOrder,
+        phase,
+        activeSource,
+        distanceMatrix,
+        prevDistanceMatrix,
+    } = j;
+
+    const fmtVal = (val: number | null | undefined) => {
+        if (val === null || val === undefined) return '·';
+        if (val === Infinity) return '∞';
+        return String(val);
+    };
+
+    const matrixTitle =
+        phase === 'DIJKSTRA'
+            ? "All-Pairs Distances d'[u, v] (Reweighted c')"
+            : phase === 'TRANSFORM'
+                ? "All-Pairs Distances d[u, v] (Transformed: d' → d)"
+                : phase === 'DONE'
+                    ? 'All-Pairs Distances d[u, v] (Original Cost c)'
+                    : 'All-Pairs Distances (u → v)';
+
+    return (
+        <div className="flex flex-col gap-4 w-full">
+            {/* Bellman-Ford Shortest Path Tree (shown on Step 1) */}
+            {phase === 'BELLMAN_FORD' && (
+                <div
+                    className={clsx(
+                        'rounded-xl border overflow-hidden flex flex-col w-full',
+                        isLight ? 'bg-white border-slate-300 shadow-sm' : 'bg-slate-800 border-slate-700'
+                    )}
+                >
+                    <div
+                        className={clsx(
+                            'px-3 py-2 border-b text-xs font-extrabold uppercase tracking-wider',
+                            isLight ? 'bg-slate-100 border-slate-300 text-emerald-800' : 'bg-slate-900 border-slate-700 text-emerald-400'
+                        )}
+                    >
+                        Bellman-Ford Shortest Path Tree (from z)
+                    </div>
+                    <div className={clsx('min-h-[190px] flex items-center justify-center', isLight ? 'bg-slate-50/50' : 'bg-slate-900/30')}>
+                        <SearchTreeVisualizer step={step} algorithm={AlgorithmType.JOHNSON} />
+                    </div>
+                </div>
+            )}
+
+            {/* All-Pairs Distance Matrix (u -> v) */}
+            <div
+                className={clsx(
+                    'rounded-xl border overflow-hidden flex flex-col w-full',
+                    isLight ? 'bg-white border-slate-300 shadow-sm' : 'bg-slate-800 border-slate-700'
+                )}
+            >
+                <div
+                    className={clsx(
+                        'px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2',
+                        isLight ? 'bg-slate-100 border-slate-300' : 'bg-slate-900 border-slate-700'
+                    )}
+                >
+                    <span className={clsx('text-xs font-extrabold uppercase tracking-wider', isLight ? 'text-indigo-800' : 'text-indigo-400')}>
+                        {matrixTitle}
+                    </span>
+                    <span className={clsx('text-[11px] font-mono', isLight ? 'text-slate-600' : 'text-slate-400')}>
+                        {phase === 'DIJKSTRA'
+                            ? '1 row written per Dijkstra call'
+                            : phase === 'TRANSFORM'
+                                ? "d'[u, v] − h(u) + h(v)"
+                                : 'Rows: source u · Cols: target v'}
+                    </span>
+                </div>
+
+                <div className="p-3 overflow-x-auto">
+                    <table className="w-full border-collapse table-fixed text-center font-mono text-xs">
+                        <thead>
+                            <tr>
+                                <th
+                                    className={clsx(
+                                        'h-8 text-[10px] font-semibold border-b border-r',
+                                        isLight ? 'text-slate-500 border-slate-200 bg-slate-100/80' : 'text-slate-400 border-slate-700/80 bg-slate-900/40'
+                                    )}
+                                >
+                                    u \ v
+                                </th>
+                                {nodeOrder.map((colNode) => (
+                                    <th
+                                        key={colNode}
+                                        className={clsx(
+                                            'h-8 text-[11px] font-bold border-b',
+                                            isLight ? 'border-slate-200 bg-slate-100/60 text-slate-700' : 'border-slate-700/80 bg-slate-900/30 text-slate-300'
+                                        )}
+                                    >
+                                        {colNode}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {nodeOrder.map((rowNode, rIdx) => {
+                                const isActiveRow = phase === 'DIJKSTRA' && activeSource === rowNode;
+                                return (
+                                    <tr key={rowNode}>
+                                        <th
+                                            className={clsx(
+                                                'h-8 text-[11px] font-bold border-r transition-colors',
+                                                isLight ? 'border-slate-200' : 'border-slate-700/80',
+                                                isActiveRow
+                                                    ? (isLight ? 'bg-amber-100 text-amber-950 font-extrabold' : 'bg-amber-500/30 text-amber-200 font-extrabold')
+                                                    : (isLight ? 'bg-slate-100/60 text-slate-700' : 'bg-slate-900/30 text-slate-300')
+                                            )}
+                                        >
+                                            {rowNode}
+                                        </th>
+                                        {nodeOrder.map((colNode, cIdx) => {
+                                            const val = distanceMatrix[rIdx]?.[cIdx];
+                                            const prevVal = prevDistanceMatrix?.[rIdx]?.[cIdx];
+                                            const isTransformedChanged =
+                                                phase === 'TRANSFORM' &&
+                                                val !== null &&
+                                                val !== undefined &&
+                                                prevVal !== null &&
+                                                prevVal !== undefined &&
+                                                val !== Infinity &&
+                                                val !== prevVal;
+
+                                            let cellClass = isLight
+                                                ? 'bg-white text-slate-800 border-slate-200'
+                                                : 'bg-slate-800/40 text-slate-200 border-slate-700/50';
+
+                                            if (val === null || val === undefined) {
+                                                cellClass = isLight
+                                                    ? 'bg-slate-50 text-slate-300 border-slate-200'
+                                                    : 'bg-slate-900/20 text-slate-600 border-slate-800';
+                                            } else if (isActiveRow) {
+                                                cellClass = isLight
+                                                    ? 'bg-emerald-100 text-emerald-950 font-extrabold border-emerald-400'
+                                                    : 'bg-emerald-500/25 text-emerald-100 font-extrabold border-emerald-500/60';
+                                            } else if (isTransformedChanged) {
+                                                cellClass = isLight
+                                                    ? 'bg-indigo-50 text-indigo-950 font-extrabold border-indigo-300'
+                                                    : 'bg-indigo-500/20 text-indigo-100 font-extrabold border-indigo-500/60';
+                                            } else if (val === Infinity) {
+                                                cellClass = isLight
+                                                    ? 'bg-white text-slate-400 border-slate-200'
+                                                    : 'bg-slate-800/40 text-slate-500 border-slate-700/50';
+                                            }
+
+                                            return (
+                                                <td
+                                                    key={colNode}
+                                                    className={clsx('h-8 border transition-colors duration-150 px-1', cellClass)}
+                                                >
+                                                    {isTransformedChanged ? (
+                                                        <span className="inline-flex items-center justify-center gap-0.5 text-[11px]">
+                                                            <span className={clsx('text-[9px] line-through opacity-60', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                                                                {fmtVal(prevVal)}
+                                                            </span>
+                                                            <span className="opacity-50 text-[9px]">→</span>
+                                                            <span>{fmtVal(val)}</span>
+                                                        </span>
+                                                    ) : (
+                                                        fmtVal(val)
+                                                    )}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
 const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode = 'TIMESTAMPS', kruskalMode = 'HIGH_LEVEL', kruskalUFType = 'TREES' }) => {
   const { isLight } = useAlgorithmsTheme();
   const listRef = useRef<HTMLDivElement>(null);
@@ -1217,6 +1405,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
 
   const isBellman = algorithm === AlgorithmType.BELLMAN_FORD;
   const isFloydWarshall = algorithm === AlgorithmType.FLOYD_WARSHALL;
+  const isJohnson = algorithm === AlgorithmType.JOHNSON;
   const isKruskal = algorithm === AlgorithmType.KRUSKAL;
   const isEuler = algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD;
   const isGreedyMatching = algorithm === AlgorithmType.GREEDY_MATCHING;
@@ -1237,6 +1426,14 @@ const DataPanel: React.FC<DataPanelProps> = ({ step, algorithm, graph, dfsMode =
     return (
       <div className="flex flex-col gap-4">
         <FloydWarshallPanel step={step} />
+      </div>
+    );
+  }
+
+  if (isJohnson) {
+    return (
+      <div className="flex flex-col gap-4">
+        <JohnsonPanel step={step} />
       </div>
     );
   }

@@ -18,6 +18,7 @@ const AD_GRAPH_ALGORITHMS = [
   AlgorithmType.DIJKSTRA,
   AlgorithmType.BELLMAN_FORD,
   AlgorithmType.FLOYD_WARSHALL,
+  AlgorithmType.JOHNSON,
   AlgorithmType.PRIM,
   AlgorithmType.KRUSKAL,
 ];

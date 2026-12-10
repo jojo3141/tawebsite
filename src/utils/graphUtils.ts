@@ -1527,6 +1527,435 @@ export const calculateFloydWarshallSteps = (graph: Graph): AlgorithmStep[] => {
   return steps;
 };
 
+// --- JOHNSON GRAPH GENERATOR (Always Directed, 6 Nodes + Node z on Left, No Negative Cycles) ---
+export const generateJohnsonGraph = (width: number, height: number): Graph => {
+  const mainLayout = [
+    { id: "1", x: 0.31, y: 0.275 },  // Top-Left
+    { id: "2", x: 0.595, y: 0.275 }, // Top-Middle
+    { id: "3", x: 0.88, y: 0.275 },  // Top-Right
+    { id: "4", x: 0.31, y: 0.555 },  // Bottom-Left
+    { id: "5", x: 0.595, y: 0.555 }, // Bottom-Middle
+    { id: "6", x: 0.88, y: 0.555 },  // Bottom-Right
+  ];
+
+  const mainNodes: Node[] = mainLayout.map(p => ({
+    id: p.id,
+    label: p.id,
+    x: p.x * width,
+    y: p.y * height,
+  }));
+
+  const mainEdges: Edge[] = [];
+
+  // Planar candidate pairs among 1..6 (choose 1 diagonal per 2x2 cell so main edges never cross)
+  const leftDiag: [string, string] = Math.random() < 0.5 ? ["1", "5"] : ["2", "4"];
+  const rightDiag: [string, string] = Math.random() < 0.5 ? ["2", "6"] : ["3", "5"];
+  const undirectedPairs: [string, string][] = [
+    ["1", "2"],
+    ["2", "3"],
+    ["4", "5"],
+    ["5", "6"],
+    ["1", "4"],
+    ["2", "5"],
+    ["3", "6"],
+    leftDiag,
+    rightDiag,
+  ];
+
+  const allCandidates: [string, string][] = [];
+  for (const [a, b] of undirectedPairs) {
+    allCandidates.push([a, b], [b, a]);
+  }
+
+  const hasEdge = (u: string, v: string) => mainEdges.some(e => e.source === u && e.target === v);
+  const addEdge = (u: string, v: string) => {
+    if (!hasEdge(u, v)) {
+      mainEdges.push({
+        source: u,
+        target: v,
+        weight: Math.floor(Math.random() * 9) + 1,
+      });
+    }
+  };
+
+  // Ensure every main node has at least 1 outgoing and 1 incoming edge
+  for (const node of mainNodes) {
+    const outCandidates = allCandidates.filter(([u]) => u === node.id);
+    if (!mainEdges.some(e => e.source === node.id) && outCandidates.length > 0) {
+      const [u, v] = outCandidates[Math.floor(Math.random() * outCandidates.length)];
+      addEdge(u, v);
+    }
+    const inCandidates = allCandidates.filter(([, v]) => v === node.id);
+    if (!mainEdges.some(e => e.target === node.id) && inCandidates.length > 0) {
+      const [u, v] = inCandidates[Math.floor(Math.random() * inCandidates.length)];
+      addEdge(u, v);
+    }
+  }
+
+  // Add random edges up to 10-12 edges among nodes 1..6
+  const targetEdgeCount = 10 + Math.floor(Math.random() * 3); // 10, 11, or 12
+  const shuffledCandidates = [...allCandidates].sort(() => Math.random() - 0.5);
+  for (const [u, v] of shuffledCandidates) {
+    if (mainEdges.length >= targetEdgeCount) break;
+    addEdge(u, v);
+  }
+
+  // Assign 2-3 negative edge weights without creating any negative cycle
+  let validNegativeConfig = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    mainEdges.forEach(e => {
+      e.weight = Math.floor(Math.random() * 9) + 1;
+    });
+
+    const desiredNeg = Math.min(3, mainEdges.length);
+    const negIndices = new Set<number>();
+    while (negIndices.size < desiredNeg) {
+      negIndices.add(Math.floor(Math.random() * mainEdges.length));
+    }
+
+    negIndices.forEach(idx => {
+      mainEdges[idx].weight = -1 * (Math.floor(Math.random() * 4) + 1); // -1 to -4
+    });
+
+    if (!hasNegativeCycle(mainNodes, mainEdges)) {
+      validNegativeConfig = true;
+      break;
+    }
+  }
+
+  if (!validNegativeConfig) {
+    mainEdges.forEach(e => {
+      e.weight = Math.floor(Math.random() * 8) + 2;
+    });
+    let negCount = 0;
+    for (const e of mainEdges) {
+      if (negCount >= 2) break;
+      const orig = e.weight;
+      e.weight = -1 * (Math.floor(Math.random() * 2) + 1);
+      if (hasNegativeCycle(mainNodes, mainEdges)) {
+        e.weight = orig;
+      } else {
+        negCount++;
+      }
+    }
+  }
+
+  // Final safety guarantee: strictly no negative cycles
+  if (hasNegativeCycle(mainNodes, mainEdges)) {
+    mainEdges.forEach(e => {
+      if (e.weight < 0) e.weight = Math.abs(e.weight);
+    });
+  }
+
+  // Add node z on the left side with directed 0-weight edges to all 6 nodes
+  const zNode: Node = {
+    id: "z",
+    label: "z",
+    x: 0.09 * width,
+    y: 0.415 * height,
+  };
+
+  const zEdges: Edge[] = mainNodes.map(n => ({
+    source: "z",
+    target: n.id,
+    weight: 0,
+  }));
+
+  return {
+    nodes: [...mainNodes, zNode],
+    edges: [...mainEdges, ...zEdges],
+    isDirected: true,
+    hasUniqueWeights: false,
+  };
+};
+
+// --- JOHNSON SOLVER ---
+export const calculateJohnsonSteps = (graph: Graph): AlgorithmStep[] => {
+  const steps: AlgorithmStep[] = [];
+
+  const mainNodes = [...graph.nodes]
+    .filter(n => n.id !== 'z')
+    .sort((a, b) => {
+      const aNum = parseInt(a.id, 10);
+      const bNum = parseInt(b.id, 10);
+      if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum;
+      return a.id.localeCompare(b.id);
+    });
+
+  const nodeOrder = mainNodes.map(n => n.id);
+  const n = nodeOrder.length;
+  const indexOf = new Map<string, number>();
+  nodeOrder.forEach((id, idx) => indexOf.set(id, idx));
+
+  const mainEdges = [...graph.edges]
+    .filter(e => e.source !== 'z' && e.target !== 'z')
+    .sort((a, b) => {
+      const aS = parseInt(a.source, 10);
+      const bS = parseInt(b.source, 10);
+      if (!isNaN(aS) && !isNaN(bS) && aS !== bS) return aS - bS;
+      if (a.source !== b.source) return a.source.localeCompare(b.source);
+      const aT = parseInt(a.target, 10);
+      const bT = parseInt(b.target, 10);
+      if (!isNaN(aT) && !isNaN(bT)) return aT - bT;
+      return a.target.localeCompare(b.target);
+    });
+
+  const zEdges = graph.edges.filter(e => e.source === 'z');
+  const allEdges = [...zEdges, ...mainEdges];
+
+  const nullMatrix = (): (number | null)[][] => Array.from({ length: n }, () => Array(n).fill(null));
+  const cloneMatrix = (m: (number | null)[][]) => m.map(row => [...row]);
+
+  let stepCounter = 0;
+  const pushStep = (
+    line: number | number[],
+    description: string,
+    johnson: NonNullable<AlgorithmStep['johnson']>,
+    extra?: {
+      distances?: Record<string, number>;
+      parents?: Record<string, string | null>;
+      currentNodeId?: string | null;
+      currentNeighborId?: string | null;
+      activeEdge?: { source: string; target: string } | null;
+    }
+  ) => {
+    steps.push({
+      stepId: stepCounter++,
+      lineNumber: line,
+      description,
+      distances: extra?.distances ?? {},
+      parents: extra?.parents ?? {},
+      discoveryTimes: {},
+      finishTimes: {},
+      edgeClassifications: {},
+      mstEdges: [],
+      queue: [],
+      stack: [],
+      processedSet: [],
+      currentNodeId: extra?.currentNodeId ?? null,
+      currentNeighborId: extra?.currentNeighborId ?? null,
+      activeEdge: extra?.activeEdge ?? null,
+      johnson,
+    });
+  };
+
+  // Step 0 (Line 1): Add new node z (without its edges yet)
+  pushStep(
+    1,
+    `Add new node z (purple) on the left`,
+    {
+      nodeOrder,
+      phase: 'ADD_Z_NODE',
+      useReweightedGraph: false,
+      distanceMatrix: nullMatrix(),
+    },
+    { currentNodeId: 'z' }
+  );
+
+  // Step 1 (Line 2): Add directed 0-weight edges (z, v) to all v in V
+  pushStep(
+    2,
+    `Add directed 0-weight edges (z, v) from z to all v ∈ V`,
+    {
+      nodeOrder,
+      phase: 'ADD_Z_EDGES',
+      useReweightedGraph: false,
+      distanceMatrix: nullMatrix(),
+    },
+    { currentNodeId: 'z' }
+  );
+
+  // Step 2 (Line 3): Run Bellman-Ford from z in one step
+  const heights: Record<string, number> = { z: 0 };
+  const bfParents: Record<string, string | null> = { z: null };
+  nodeOrder.forEach(id => {
+    heights[id] = Infinity;
+    bfParents[id] = null;
+  });
+
+  // Relax |V_all| - 1 = n times (order: z-edges first, then mainEdges)
+  for (let iter = 0; iter < n + 1; iter++) {
+    let updated = false;
+    for (const e of allEdges) {
+      if (heights[e.source] !== Infinity && heights[e.source] + e.weight < heights[e.target]) {
+        heights[e.target] = heights[e.source] + e.weight;
+        bfParents[e.target] = e.source;
+        updated = true;
+      }
+    }
+    if (!updated) break;
+  }
+
+  pushStep(
+    3,
+    `Bellman-Ford from z: computed shortest path tree & heights h(v)`,
+    {
+      nodeOrder,
+      phase: 'BELLMAN_FORD',
+      heights: { ...heights },
+      bfParents: { ...bfParents },
+      useReweightedGraph: false,
+      distanceMatrix: nullMatrix(),
+    },
+    {
+      distances: { ...heights },
+      parents: { ...bfParents },
+      currentNodeId: 'z',
+    }
+  );
+
+  // Steps 2..m+1 (Line 4): Reweight edges one by one: c'(u, v) = c(u, v) + h(u) - h(v)
+  const reweightedEdges: Record<string, number> = {};
+  const fmtSigned = (num: number) => (num < 0 ? `(${num})` : `${num}`);
+
+  for (const e of mainEdges) {
+    const hU = heights[e.source];
+    const hV = heights[e.target];
+    const newWeight = e.weight + hU - hV;
+    reweightedEdges[`${e.source}-${e.target}`] = newWeight;
+
+    pushStep(
+      5,
+      `c'(${e.source},${e.target}) ← ${e.weight} + ${fmtSigned(hU)} − ${fmtSigned(hV)} = ${newWeight}`,
+      {
+        nodeOrder,
+        phase: 'REWEIGHT',
+        heights: { ...heights },
+        bfParents: { ...bfParents },
+        reweightedEdges: { ...reweightedEdges },
+        activeReweightEdge: {
+          source: e.source,
+          target: e.target,
+          origWeight: e.weight,
+          hU,
+          hV,
+          newWeight,
+        },
+        useReweightedGraph: true,
+        distanceMatrix: nullMatrix(),
+      },
+      {
+        currentNodeId: e.source,
+        currentNeighborId: e.target,
+        activeEdge: { source: e.source, target: e.target },
+      }
+    );
+  }
+
+  // Build adjacency list using non-negative reweighted costs c'
+  const adj: Record<string, { target: string; weight: number }[]> = {};
+  nodeOrder.forEach(id => {
+    adj[id] = [];
+  });
+  for (const e of mainEdges) {
+    const w = reweightedEdges[`${e.source}-${e.target}`];
+    adj[e.source].push({ target: e.target, weight: w });
+  }
+
+  // Dijkstra steps (Line 6): One step per node u in V, writing one row of d'
+  const dPrimeMatrix: (number | null)[][] = nullMatrix();
+
+  for (let uIdx = 0; uIdx < n; uIdx++) {
+    const source = nodeOrder[uIdx];
+    const dist: Record<string, number> = {};
+    const parent: Record<string, string | null> = {};
+    const visited = new Set<string>();
+
+    nodeOrder.forEach(id => {
+      dist[id] = id === source ? 0 : Infinity;
+      parent[id] = null;
+    });
+
+    while (visited.size < n) {
+      let bestNode: string | null = null;
+      let bestDist = Infinity;
+      for (const id of nodeOrder) {
+        if (!visited.has(id) && dist[id] < bestDist) {
+          bestDist = dist[id];
+          bestNode = id;
+        }
+      }
+      if (bestNode === null) break;
+      visited.add(bestNode);
+
+      for (const { target, weight } of adj[bestNode]) {
+        if (dist[bestNode] + weight < dist[target]) {
+          dist[target] = dist[bestNode] + weight;
+          parent[target] = bestNode;
+        }
+      }
+    }
+
+    for (let vIdx = 0; vIdx < n; vIdx++) {
+      dPrimeMatrix[uIdx][vIdx] = dist[nodeOrder[vIdx]];
+    }
+
+    pushStep(
+      7,
+      `Dijkstra(G, c', ${source}): computed row ${source} of d'`,
+      {
+        nodeOrder,
+        phase: 'DIJKSTRA',
+        heights: { ...heights },
+        bfParents: { ...bfParents },
+        reweightedEdges: { ...reweightedEdges },
+        activeSource: source,
+        dijkstraParents: { ...parent },
+        dijkstraDistances: { ...dist },
+        useReweightedGraph: true,
+        distanceMatrix: cloneMatrix(dPrimeMatrix),
+      },
+      {
+        distances: { ...dist },
+        parents: { ...parent },
+        currentNodeId: source,
+      }
+    );
+  }
+
+  // Transform all distances back using original cost function (Line 8)
+  const finalMatrix: number[][] = Array.from({ length: n }, (_, uIdx) => {
+    const u = nodeOrder[uIdx];
+    return Array.from({ length: n }, (_, vIdx) => {
+      const v = nodeOrder[vIdx];
+      const dp = dPrimeMatrix[uIdx][vIdx]!;
+      return dp === Infinity ? Infinity : dp - heights[u] + heights[v];
+    });
+  });
+
+  pushStep(
+    9,
+    `Transform all distances: d[u, v] ← d'[u, v] − h(u) + h(v)`,
+    {
+      nodeOrder,
+      phase: 'TRANSFORM',
+      heights: { ...heights },
+      bfParents: { ...bfParents },
+      reweightedEdges: { ...reweightedEdges },
+      useReweightedGraph: false,
+      prevDistanceMatrix: cloneMatrix(dPrimeMatrix),
+      distanceMatrix: cloneMatrix(finalMatrix),
+    }
+  );
+
+  // Final step (Line 10): return d
+  pushStep(
+    10,
+    `Algorithm Complete: Return d (All-Pairs Shortest Paths).`,
+    {
+      nodeOrder,
+      phase: 'DONE',
+      heights: { ...heights },
+      bfParents: { ...bfParents },
+      reweightedEdges: { ...reweightedEdges },
+      useReweightedGraph: false,
+      distanceMatrix: cloneMatrix(finalMatrix),
+    }
+  );
+
+  return steps;
+};
+
 // --- PRIM SOLVER (HIGH-LEVEL) ---
 export const calculatePrimSteps = (graph: Graph, startNodeId: string): AlgorithmStep[] => {
   const steps: AlgorithmStep[] = [];

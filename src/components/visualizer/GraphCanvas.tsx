@@ -378,6 +378,19 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
         return defaultNodeColor;
     }
 
+    // JOHNSON: Node z is always purple; highlight source during Dijkstra (do not highlight endpoints during reweighting)
+    if (algorithm === AlgorithmType.JOHNSON && currentStep.johnson) {
+        const j = currentStep.johnson;
+        if (nodeId === 'z') return purpleColor;
+        if (j.phase === 'DIJKSTRA') {
+            if (nodeId === j.activeSource) return yellowColor;
+            if (j.dijkstraDistances && j.dijkstraDistances[nodeId] !== undefined && j.dijkstraDistances[nodeId] !== Infinity) {
+                return visitedIdleColor;
+            }
+        }
+        return defaultNodeColor;
+    }
+
     // TARJAN: Highlight Articulation Points in Red
     if (algorithm === AlgorithmType.TARJAN && currentStep.articulationPoints?.includes(nodeId)) {
         return redColor;
@@ -500,9 +513,40 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
     const orangeEdgeColor = isLight ? '#ea580c' : '#f97316';
     const amberEdgeColor = isLight ? '#d97706' : '#f59e0b';
 
-    if (isActive && algorithm !== AlgorithmType.TARJAN && algorithm !== AlgorithmType.EULER && algorithm !== AlgorithmType.EULER_AD && algorithm !== AlgorithmType.GREEDY_MATCHING && algorithm !== AlgorithmType.HOPCROFT_KARP && algorithm !== AlgorithmType.FORD_FULKERSON && algorithm !== AlgorithmType.METRIC_TSP && algorithm !== AlgorithmType.METRIC_TSP_15) {
+    if (isActive && algorithm !== AlgorithmType.TARJAN && algorithm !== AlgorithmType.EULER && algorithm !== AlgorithmType.EULER_AD && algorithm !== AlgorithmType.GREEDY_MATCHING && algorithm !== AlgorithmType.HOPCROFT_KARP && algorithm !== AlgorithmType.FORD_FULKERSON && algorithm !== AlgorithmType.METRIC_TSP && algorithm !== AlgorithmType.METRIC_TSP_15 && algorithm !== AlgorithmType.JOHNSON) {
         if (algorithm === AlgorithmType.BELLMAN_FORD) return blueEdgeColor;
         return redEdgeColor;
+    }
+
+    // JOHNSON EDGE COLORS
+    if (algorithm === AlgorithmType.JOHNSON && currentStep.johnson) {
+        const j = currentStep.johnson;
+        const isZEdge = source === 'z';
+        if (j.phase === 'ADD_Z_NODE' || j.phase === 'ADD_Z_EDGES') {
+            return isZEdge ? purpleEdgeColor : defaultEdgeColor;
+        }
+        if (j.phase === 'BELLMAN_FORD') {
+            if (j.bfParents && j.bfParents[target] === source) {
+                return greenEdgeColor;
+            }
+            return isZEdge ? purpleEdgeColor : defaultEdgeColor;
+        }
+        if (isZEdge) {
+            return purpleEdgeColor;
+        }
+        if (j.phase === 'REWEIGHT') {
+            if (j.activeReweightEdge && j.activeReweightEdge.source === source && j.activeReweightEdge.target === target) {
+                return isLight ? '#0284c7' : '#38bdf8';
+            }
+            return defaultEdgeColor;
+        }
+        if (j.phase === 'DIJKSTRA') {
+            if (j.dijkstraParents && j.dijkstraParents[target] === source) {
+                return greenEdgeColor;
+            }
+            return defaultEdgeColor;
+        }
+        return defaultEdgeColor;
     }
 
     // FLOYD-WARSHALL CHOSEN PATH HIGHLIGHT
@@ -800,7 +844,22 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
         }
     }
 
-    return isActive || isParent || isInF || isClassified || isEuler || isInMatching || isFFPath || isFFCutEdge || isLongPathEdge || isHamiltonPathEdge || isFloydWarshallPath ? 3 : 1.5;
+    // Johnson Bold Logic
+    let isJohnsonBold = false;
+    if (algorithm === AlgorithmType.JOHNSON && currentStep.johnson) {
+        const j = currentStep.johnson;
+        if (j.phase === 'ADD_Z_EDGES' && source === 'z') {
+            isJohnsonBold = true;
+        } else if (j.phase === 'BELLMAN_FORD' && j.bfParents?.[target] === source) {
+            isJohnsonBold = true;
+        } else if (j.phase === 'REWEIGHT' && j.activeReweightEdge?.source === source && j.activeReweightEdge?.target === target) {
+            isJohnsonBold = true;
+        } else if (j.phase === 'DIJKSTRA' && j.dijkstraParents?.[target] === source) {
+            isJohnsonBold = true;
+        }
+    }
+
+    return isActive || isParent || isInF || isClassified || isEuler || isInMatching || isFFPath || isFFCutEdge || isLongPathEdge || isHamiltonPathEdge || isFloydWarshallPath || isJohnsonBold ? 3 : 1.5;
   };
 
 
@@ -851,7 +910,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
       );
   };
 
-  const showWeights = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || isMstAlgo || isFordFulkerson;
+  const showWeights = algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.JOHNSON || isMstAlgo || isFordFulkerson;
 
   return (
     <div className="relative w-full h-full">
@@ -1033,11 +1092,24 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 }
 
                 // Curved Edges (Random 50/50 but stable)
-                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
+                if (algorithm === AlgorithmType.TARJAN || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.DFS || algorithm === AlgorithmType.BFS || algorithm === AlgorithmType.DIJKSTRA || algorithm === AlgorithmType.BELLMAN_FORD || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.JOHNSON || algorithm === AlgorithmType.KRUSKAL || algorithm === AlgorithmType.PRIM) {
                     // Deterministic random based on edge IDs to strictly avoid jitter on re-render
                     // Simple hash of source + target
                     const sum = (edge.source + edge.target).split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
                     offset = (sum % 2 === 0) ? 25 : -25;
+                }
+
+                // Custom outer-arc curves for Johnson's z-edges (z on the left) so they sweep cleanly around the graph without crossing normal edges
+                if (algorithm === AlgorithmType.JOHNSON && edge.source === 'z') {
+                    const zOffsets: Record<string, number> = {
+                        '1': -16,
+                        '2': -140,
+                        '3': -225,
+                        '4': 16,
+                        '5': 140,
+                        '6': 225,
+                    };
+                    offset = zOffsets[edge.target] ?? 0;
                 }
                 
                 // MIN EDGE CUT MULTI-EDGE HANDLING
@@ -1079,7 +1151,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 arrowY = end.y - (end.y - cy) / (arrDist || 1) * NODE_RADIUS;
                 
                 // Middle Arrow Logic for Directed Algorithms
-                const isMidArrowAlgo = [AlgorithmType.DFS, AlgorithmType.BFS, AlgorithmType.DIJKSTRA, AlgorithmType.BELLMAN_FORD, AlgorithmType.FLOYD_WARSHALL, AlgorithmType.TARJAN, AlgorithmType.EULER, AlgorithmType.EULER_AD, AlgorithmType.FORD_FULKERSON].includes(algorithm);
+                const isMidArrowAlgo = [AlgorithmType.DFS, AlgorithmType.BFS, AlgorithmType.DIJKSTRA, AlgorithmType.BELLMAN_FORD, AlgorithmType.FLOYD_WARSHALL, AlgorithmType.JOHNSON, AlgorithmType.TARJAN, AlgorithmType.EULER, AlgorithmType.EULER_AD, AlgorithmType.FORD_FULKERSON].includes(algorithm);
                 if (isMidArrowAlgo) {
                      const hasLabel = showWeights || isFordFulkerson; 
                      // If label exists (weights/flow), move to t=0.65 to avoid overlap. Else t=0.5 (perfect middle).
@@ -1180,6 +1252,47 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 }
             }
 
+            let strokeDasharray: string | undefined = undefined;
+            if (algorithm === AlgorithmType.JOHNSON && currentStep.johnson) {
+                const j = currentStep.johnson;
+                const isZEdge = edge.source === 'z';
+                if (j.phase === 'ADD_Z_NODE') {
+                    if (isZEdge) opacity = 0;
+                } else if (j.phase === 'BELLMAN_FORD') {
+                    const isSptEdge = j.bfParents?.[edge.target] === edge.source;
+                    if (!isSptEdge) opacity = isZEdge ? 0.2 : 0.28;
+                } else if (j.phase !== 'ADD_Z_EDGES') {
+                    if (isZEdge) {
+                        opacity = 0.14;
+                        strokeDasharray = '4,4';
+                    } else if (j.phase === 'DIJKSTRA') {
+                        const isSptEdge = j.dijkstraParents?.[edge.target] === edge.source;
+                        if (!isSptEdge) opacity = 0.45;
+                    }
+                }
+            }
+
+            const showThisEdgeWeight = showWeights && !(
+                algorithm === AlgorithmType.JOHNSON &&
+                edge.source === 'z' &&
+                currentStep.johnson &&
+                currentStep.johnson.phase !== 'ADD_Z_EDGES' &&
+                currentStep.johnson.phase !== 'BELLMAN_FORD'
+            );
+
+            const johnsonEdgeKey = `${edge.source}-${edge.target}`;
+            const johnsonReweightedVal =
+                algorithm === AlgorithmType.JOHNSON &&
+                currentStep.johnson?.useReweightedGraph &&
+                edge.source !== 'z'
+                    ? currentStep.johnson.reweightedEdges?.[johnsonEdgeKey]
+                    : undefined;
+            const isJohnsonActiveReweight =
+                algorithm === AlgorithmType.JOHNSON &&
+                currentStep.johnson?.phase === 'REWEIGHT' &&
+                currentStep.johnson.activeReweightEdge?.source === edge.source &&
+                currentStep.johnson.activeReweightEdge?.target === edge.target;
+
             return (
               <g key={edge.id || `${edge.source}-${edge.target}-${i}`}>
                 {/* The Edge Line */}
@@ -1189,6 +1302,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                   transition={{ duration: 0.5 }}
                   fill="none"
                   strokeLinecap="round"
+                  strokeDasharray={strokeDasharray}
                 />
 
                 {(showArrows || showTarjanArrow || showEulerArrow) && opacity > 0 && (
@@ -1196,7 +1310,8 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                     d="M -4 -5 L 4 0 L -4 5 z" 
                     initial={false}
                     animate={{ 
-                      fill: color, 
+                      fill: color,
+                      opacity: opacity,
                       transform: `translate(${arrowX}px, ${arrowY}px) rotate(${arrowAngle + (tarjanReverse || eulerReverse ? 180 : 0)}deg) scale(${strokeWidth > 2 ? 1.4 : 1.2})` 
                     }}
                     transition={{ duration: 0.3 }}
@@ -1204,21 +1319,52 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 )}
 
                 {/* Edge Weight Label */}
-                {showWeights && (
+                {showThisEdgeWeight && (
                   <>
-                    <circle cx={labelX} cy={labelY} r={isFordFulkerson ? 14 : 8} fill={isLight ? "#ffffff" : "#1e293b"} stroke={isLight ? "#cbd5e1" : "none"} strokeWidth={isLight ? 1.5 : 0} />
+                    <circle
+                      cx={labelX}
+                      cy={labelY}
+                      r={isFordFulkerson ? 14 : (isJohnsonActiveReweight ? 10 : 8.5)}
+                      fill={
+                        johnsonReweightedVal !== undefined
+                          ? (isLight ? '#e0f2fe' : '#0c4a6e')
+                          : (algorithm === AlgorithmType.JOHNSON && edge.source === 'z')
+                            ? (isLight ? '#f3e8ff' : '#3b0764')
+                            : (isLight ? '#ffffff' : '#1e293b')
+                      }
+                      stroke={
+                        isJohnsonActiveReweight
+                          ? (isLight ? '#0284c7' : '#38bdf8')
+                          : johnsonReweightedVal !== undefined
+                            ? '#38bdf8'
+                            : (algorithm === AlgorithmType.JOHNSON && edge.source === 'z')
+                              ? '#a855f7'
+                              : (isLight ? '#cbd5e1' : 'none')
+                      }
+                      strokeWidth={isJohnsonActiveReweight ? 2.2 : (isLight || johnsonReweightedVal !== undefined || (algorithm === AlgorithmType.JOHNSON && edge.source === 'z') ? 1.5 : 0)}
+                      opacity={opacity < 0.5 ? opacity : 1}
+                    />
                     <text
                       x={labelX}
                       y={labelY}
                       dy=".3em"
                       textAnchor="middle"
-                      className={`text-[10px] font-mono select-none pointer-events-none font-bold ${isLight ? 'fill-slate-800' : 'fill-slate-300'}`}
+                      opacity={opacity < 0.5 ? opacity : 1}
+                      className={`text-[10px] font-mono select-none pointer-events-none font-bold ${
+                        johnsonReweightedVal !== undefined
+                          ? (isLight ? 'fill-sky-900' : 'fill-sky-200')
+                          : (algorithm === AlgorithmType.JOHNSON && edge.source === 'z')
+                            ? (isLight ? 'fill-purple-900' : 'fill-purple-200')
+                            : (isLight ? 'fill-slate-800' : 'fill-slate-300')
+                      }`}
                     >
                       {isFordFulkerson ? (
                         <>
                           <tspan fill={isLight ? "#2563eb" : "#3b82f6"}>{currentStep.edgeFlows?.[`${edge.source}-${edge.target}`] ?? 0}</tspan>
                           <tspan fill={isLight ? "#64748b" : "#cbd5e1"}>/{edge.capacity}</tspan>
                         </>
+                      ) : johnsonReweightedVal !== undefined ? (
+                        johnsonReweightedVal
                       ) : (
                         edge.weight
                       )}
@@ -1256,7 +1402,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                if (d) badgeText = `${d}/${low !== undefined ? low : '?'}`; else showBadge = false;
             } else if (algorithm === AlgorithmType.JARVIS_WRAP || algorithm === AlgorithmType.LOCAL_REPAIR) {
                  showBadge = false;
-            } else if ((isMstAlgo && !(algorithm === AlgorithmType.PRIM && primMode === 'DETAILED' && primPQType === 'VERTEX')) || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
+            } else if ((isMstAlgo && !(algorithm === AlgorithmType.PRIM && primMode === 'DETAILED' && primPQType === 'VERTEX')) || algorithm === AlgorithmType.FLOYD_WARSHALL || algorithm === AlgorithmType.JOHNSON || algorithm === AlgorithmType.EULER || algorithm === AlgorithmType.EULER_AD || algorithm === AlgorithmType.GREEDY_MATCHING || algorithm === AlgorithmType.HOPCROFT_KARP || algorithm === AlgorithmType.GREEDY_COLORING || algorithm === AlgorithmType.SMALLEST_LAST_COLORING || isFordFulkerson || algorithm === AlgorithmType.LONG_PATH || algorithm === AlgorithmType.HAMILTON_PATH || algorithm === AlgorithmType.MINIMUM_EDGE_CUT || algorithm === AlgorithmType.FINDING_DUPLICATES_FLOYD || algorithm === AlgorithmType.METRIC_TSP || algorithm === AlgorithmType.METRIC_TSP_15) {
                 showBadge = false;
             }
 
@@ -1274,6 +1420,11 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                 const isFinal = currentStep.description.startsWith("Algorithm Complete");
                 if (!isFinal && currentStep.deletedNodes.includes(node.id)) {
                     nodeOpacity = 0;
+                }
+            }
+            if (algorithm === AlgorithmType.JOHNSON && currentStep.johnson && node.id === 'z') {
+                if (currentStep.johnson.phase !== 'ADD_Z_NODE' && currentStep.johnson.phase !== 'ADD_Z_EDGES' && currentStep.johnson.phase !== 'BELLMAN_FORD') {
+                    nodeOpacity = 0.28;
                 }
             }
 
@@ -1403,6 +1554,44 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
                   </motion.g>
                 )}
 
+                {/* Johnson Node Badge: h(v) during BF/Reweight/Transform, d'[u,v] during Dijkstra */}
+                {algorithm === AlgorithmType.JOHNSON && currentStep.johnson && (() => {
+                  const j = currentStep.johnson;
+                  let badgeStr: string | null = null;
+                  let pillFill = isLight ? '#ffffff' : '#0f172a';
+                  let pillStroke = isLight ? '#cbd5e1' : '#334155';
+                  let pillText = isLight ? 'fill-slate-900' : 'fill-white';
+
+                  if ((j.phase === 'BELLMAN_FORD' || j.phase === 'REWEIGHT' || j.phase === 'TRANSFORM') && j.heights && j.heights[node.id] !== undefined) {
+                    if (node.id === 'z' && j.phase !== 'BELLMAN_FORD') return null;
+                    badgeStr = `h=${j.heights[node.id]}`;
+                    pillFill = isLight ? '#f3e8ff' : '#3b0764';
+                    pillStroke = '#a855f7';
+                    pillText = isLight ? 'fill-purple-950' : 'fill-purple-100';
+                  } else if (j.phase === 'DIJKSTRA' && node.id !== 'z' && j.dijkstraDistances && j.dijkstraDistances[node.id] !== undefined) {
+                    const dv = j.dijkstraDistances[node.id];
+                    badgeStr = dv === Infinity ? '∞' : `${dv}`;
+                    pillFill = node.id === j.activeSource ? (isLight ? '#fef3c7' : '#78350f') : (isLight ? '#ecfdf5' : '#064e3b');
+                    pillStroke = node.id === j.activeSource ? '#f59e0b' : '#10b981';
+                    pillText = isLight ? 'fill-slate-900' : 'fill-white';
+                  }
+
+                  if (!badgeStr) return null;
+                  const pillW = Math.max(24, badgeStr.length * 6.5 + 10);
+
+                  return (
+                    <motion.g
+                      initial={false}
+                      animate={{ x: node.x + 12, y: node.y - 14 }}
+                    >
+                      <rect x="0" y="-10" width={pillW} height="15" rx="4" fill={pillFill} stroke={pillStroke} strokeWidth="1.2" />
+                      <text x={pillW / 2} y="0.5" textAnchor="middle" className={`text-[9px] font-mono font-bold pointer-events-none select-none ${pillText}`}>
+                        {badgeStr}
+                      </text>
+                    </motion.g>
+                  );
+                })()}
+
                 {/* Floyd-Warshall Role Badge (i, u, v) */}
                 {algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall && (() => {
                   const fw = currentStep.floydWarshall;
@@ -1517,6 +1706,14 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph: initialGraph, currentS
               </div>
           );
       })()}
+
+      {/* Legend for Johnson (only shown when displaying a Shortest Path Tree) */}
+      {algorithm === AlgorithmType.JOHNSON && currentStep.johnson && (currentStep.johnson.phase === 'BELLMAN_FORD' || currentStep.johnson.phase === 'DIJKSTRA') && (
+        <div className={`absolute top-2 left-2 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border pointer-events-none flex items-center gap-1.5 text-[10px] font-semibold ${isLight ? 'bg-white/90 border-slate-300 text-slate-700 shadow-sm' : 'bg-slate-800/85 border-slate-700 text-slate-300'}`}>
+          <span className="w-3 h-0.5 rounded-full inline-block bg-emerald-500" />
+          <span>Shortest Path Tree</span>
+        </div>
+      )}
 
       {/* Legend & Allowed Set for Floyd-Warshall */}
       {algorithm === AlgorithmType.FLOYD_WARSHALL && currentStep.floydWarshall && (

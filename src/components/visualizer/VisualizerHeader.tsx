@@ -1,9 +1,9 @@
 
-import React from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { ArrowLeft, RotateCcw, ChevronDown, Check } from 'lucide-react';
 import { clsx } from 'clsx';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useAlgorithmsTheme } from '@/context/AlgorithmsThemeContext';
 import ThemeToggle from '@/components/visualizer/ThemeToggle';
 
@@ -23,6 +23,19 @@ interface VisualizerHeaderProps {
   setIsDirected?: (val: boolean) => void;
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+const formatAlgorithmLabel = (algo: string) => {
+  if (algo === 'EULER' || algo === 'EULER_AD') return 'EULER TOUR';
+  if (algo === 'GREEDY_MATCHING') return 'GREEDY MATCHING';
+  if (algo === 'HOPCROFT_KARP') return 'HOPCROFT-KARP';
+  if (algo === 'FLOYD_WARSHALL') return 'FLOYD-WARSHALL';
+  if (algo === 'HAMILTON_PATH') return 'HAMILTON CYCLE';
+  if (algo === 'METRIC_TSP') return 'METRIC TSP 2-APPROX';
+  if (algo === 'METRIC_TSP_15') return 'METRIC TSP 1.5-APPROX';
+  return algo.replace(/_/g, ' ');
+};
+
 const VisualizerHeader: React.FC<VisualizerHeaderProps> = ({
   mode,
   // setMode, // Unused
@@ -37,6 +50,102 @@ const VisualizerHeader: React.FC<VisualizerHeaderProps> = ({
 }) => {
   const { theme } = useAlgorithmsTheme();
   const isLight = theme === 'light';
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const measureItemsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const measureMoreRef = useRef<HTMLSpanElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const [visibleCount, setVisibleCount] = useState<number>(algorithms.length);
+  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
+
+  const recalculateLayout = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || algorithms.length === 0) return;
+
+    // Available width inside center grid column minus segmented pill padding & border
+    const available = container.clientWidth - 14;
+    if (available <= 0) return;
+
+    const widths = algorithms.map((_, idx) => {
+      const el = measureItemsRef.current[idx];
+      return el ? Math.ceil(el.getBoundingClientRect().width) : 0;
+    });
+
+    const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+    if (totalWidth <= available) {
+      setVisibleCount(algorithms.length);
+      return;
+    }
+
+    const baseMoreWidth = measureMoreRef.current
+      ? Math.ceil(measureMoreRef.current.getBoundingClientRect().width)
+      : 84;
+    const activeIdx = algorithms.indexOf(currentAlgorithm);
+    const activeTriggerWidth = activeIdx >= 0 ? widths[activeIdx] + 24 : baseMoreWidth;
+
+    let used = 0;
+    let count = 0;
+    for (let i = 0; i < algorithms.length; i++) {
+      // If active algorithm stays in the overflow slice (idx >= i + 1), reserve width for its label on the trigger
+      const activeWillOverflow = activeIdx >= i + 1;
+      const triggerWidth = activeWillOverflow ? Math.max(baseMoreWidth, activeTriggerWidth) : baseMoreWidth;
+      if (used + widths[i] + triggerWidth <= available) {
+        used += widths[i];
+        count = i + 1;
+      } else {
+        break;
+      }
+    }
+
+    setVisibleCount(count);
+  }, [algorithms, currentAlgorithm]);
+
+  useIsomorphicLayoutEffect(() => {
+    recalculateLayout();
+  }, [recalculateLayout, showDirectionToggle]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      recalculateLayout();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [recalculateLayout]);
+
+  // Close overflow menu on outside click or Escape
+  useEffect(() => {
+    if (!isOverflowOpen) return;
+
+    const handleMouseDown = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setIsOverflowOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOverflowOpen(false);
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOverflowOpen]);
+
+  const visibleAlgorithms = algorithms.slice(0, visibleCount);
+  const overflowAlgorithms = algorithms.slice(visibleCount);
+  const activeInOverflow = overflowAlgorithms.includes(currentAlgorithm);
+
+  useEffect(() => {
+    if (overflowAlgorithms.length === 0 && isOverflowOpen) {
+      setIsOverflowOpen(false);
+    }
+  }, [overflowAlgorithms.length, isOverflowOpen]);
 
   return (
     <header className={clsx(
@@ -68,40 +177,153 @@ const VisualizerHeader: React.FC<VisualizerHeaderProps> = ({
          )}
       </div>
       
-      {/* 3. Algorithm Switcher */}
-      <div className="flex-1 overflow-hidden relative group flex justify-center">
+      {/* 2. Responsive Priority+ Algorithm Switcher (No Scrollbar) */}
+      <div ref={containerRef} className="min-w-0 relative flex justify-center">
+        {/* Hidden shadow row used solely for exact pixel-width measurement */}
+        <div
+          aria-hidden="true"
+          className="fixed -top-[9999px] left-0 flex items-center pointer-events-none invisible whitespace-nowrap"
+        >
+          {algorithms.map((algo, idx) => (
+            <span
+              key={`measure-${algo}`}
+              ref={(el) => { measureItemsRef.current[idx] = el; }}
+              className="px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap"
+            >
+              {formatAlgorithmLabel(algo)}
+            </span>
+          ))}
+          <span
+            ref={measureMoreRef}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap"
+          >
+            <span>More</span>
+            <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full">+9</span>
+            <ChevronDown size={14} />
+          </span>
+        </div>
+
+        {/* Visible Segmented Bar */}
         <div className={clsx(
-          "flex p-1 rounded-lg border overflow-x-auto max-w-full w-fit no-scrollbar transition-colors",
+          "flex items-center p-1 rounded-lg border max-w-full w-fit transition-colors",
           isLight ? "bg-slate-100 border-slate-200" : "bg-slate-800 border-slate-700"
         )}>
-            {algorithms.map((algo) => {
-              const isActive = currentAlgorithm === algo;
-              return (
-                <button
-                    key={algo}
-                    onClick={() => setAlgorithm(algo)}
+          {visibleAlgorithms.map((algo) => {
+            const isActive = currentAlgorithm === algo;
+            return (
+              <button
+                key={algo}
+                onClick={() => {
+                  setAlgorithm(algo);
+                  setIsOverflowOpen(false);
+                }}
+                className={clsx(
+                  "relative px-2.5 py-1.5 text-[13px] font-medium rounded-md transition-colors whitespace-nowrap z-10",
+                  isActive
+                    ? "text-white"
+                    : (isLight ? "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60" : "text-slate-400 hover:text-white hover:bg-slate-700/50")
+                )}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="activeAlgorithm"
+                    className="absolute inset-0 bg-indigo-600 rounded-md -z-10 shadow-sm"
+                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                  />
+                )}
+                {formatAlgorithmLabel(algo)}
+              </button>
+            );
+          })}
+
+          {overflowAlgorithms.length > 0 && (
+            <div ref={dropdownRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsOverflowOpen((prev) => !prev)}
+                aria-expanded={isOverflowOpen}
+                aria-haspopup="menu"
+                className={clsx(
+                  "relative inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-medium rounded-md transition-colors whitespace-nowrap z-10",
+                  activeInOverflow
+                    ? "text-white"
+                    : isOverflowOpen
+                      ? (isLight ? "bg-slate-200/80 text-slate-900" : "bg-slate-700/80 text-white")
+                      : (isLight ? "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60" : "text-slate-300 hover:text-white hover:bg-slate-700/50")
+                )}
+              >
+                {activeInOverflow && (
+                  <motion.div
+                    layoutId="activeAlgorithm"
+                    className="absolute inset-0 bg-indigo-600 rounded-md -z-10 shadow-sm"
+                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                  />
+                )}
+                <span>{activeInOverflow ? formatAlgorithmLabel(currentAlgorithm) : 'More'}</span>
+                {!activeInOverflow && (
+                  <span
                     className={clsx(
-                    "relative px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap z-10",
-                    isActive 
-                      ? "text-white" 
-                      : (isLight ? "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60" : "text-slate-400 hover:text-white hover:bg-slate-700/50")
+                      "px-1.5 py-0.5 text-[10px] leading-none font-bold rounded-full",
+                      isLight ? "bg-slate-200 text-slate-700" : "bg-slate-700 text-slate-200"
                     )}
-                >
-                    {isActive && (
-                      <motion.div
-                        layoutId="activeAlgorithm"
-                        className="absolute inset-0 bg-indigo-600 rounded-md -z-10 shadow-sm"
-                        transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                      />
+                  >
+                    +{overflowAlgorithms.length}
+                  </span>
+                )}
+                <ChevronDown
+                  size={14}
+                  className={clsx("transition-transform duration-200", isOverflowOpen && "rotate-180")}
+                />
+              </button>
+
+              <AnimatePresence>
+                {isOverflowOpen && (
+                  <motion.div
+                    role="menu"
+                    initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    className={clsx(
+                      "absolute right-0 top-full mt-2 min-w-[200px] p-1.5 rounded-xl border shadow-xl z-50 flex flex-col gap-0.5",
+                      isLight
+                        ? "bg-white border-slate-200 shadow-slate-300/50"
+                        : "bg-slate-900 border-slate-700 shadow-black/50"
                     )}
-                    {(algo === 'EULER' || algo === 'EULER_AD') ? 'EULER TOUR' : algo === 'GREEDY_MATCHING' ? 'GREEDY MATCHING' : algo === 'HOPCROFT_KARP' ? 'HOPCROFT-KARP' : algo === 'FLOYD_WARSHALL' ? 'FLOYD-WARSHALL' : algo === 'HAMILTON_PATH' ? 'HAMILTON CYCLE' : algo === 'METRIC_TSP' ? 'METRIC TSP 2-APPROX' : algo === 'METRIC_TSP_15' ? 'METRIC TSP 1.5-APPROX' : algo.replace(/_/g, ' ')}
-                </button>
-              );
-            })}
+                  >
+                    {overflowAlgorithms.map((algo) => {
+                      const isActive = currentAlgorithm === algo;
+                      return (
+                        <button
+                          key={algo}
+                          role="menuitem"
+                          onClick={() => {
+                            setAlgorithm(algo);
+                            setIsOverflowOpen(false);
+                          }}
+                          className={clsx(
+                            "w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-[13px] font-medium text-left transition-colors whitespace-nowrap",
+                            isActive
+                              ? "bg-indigo-600 text-white shadow-sm"
+                              : (isLight
+                                ? "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+                                : "text-slate-300 hover:bg-slate-800 hover:text-white")
+                          )}
+                        >
+                          <span>{formatAlgorithmLabel(algo)}</span>
+                          {isActive && <Check size={14} className="shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 4. Controls */}
+      {/* 3. Controls */}
       <div className="flex items-center gap-2 justify-self-end">
            {/* Directed/Undirected Segmented Control */}
            <div className={clsx("transition-all duration-300 overflow-hidden", showDirectionToggle ? "opacity-100 max-w-[200px]" : "opacity-0 max-w-0 pointer-events-none")}>
