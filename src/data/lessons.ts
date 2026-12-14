@@ -1,14 +1,18 @@
 export type Course = 'AD' | 'AW';
 
+export interface LessonLink {
+  url: string;
+  label: string;
+  download?: boolean;
+}
+
 export interface Lesson {
   week: number;
   title: string;
   description: string;
   pdf?: string; // optional
-  additionalPdf?: {
-    url: string;
-    label: string;
-  };
+  additionalPdf?: LessonLink;
+  additionalLinks?: LessonLink[];
 }
 
 export const lessonsAD: Lesson[] = [
@@ -83,6 +87,23 @@ export const lessonsAD: Lesson[] = [
     title: "Prim & Kruskal",
     description: "Prim, Kruskal, Union-Find, Graph Modeling Tricks",
     pdf: "/lessons/AuD_HS26/week-12.pdf",
+  },
+  {
+    week: 13,
+    title: "Floyd Warshall & Johnson",
+    description: "Floyd Warshall, Johnson, Repetition, Lernziele, Runtime Anki",
+    pdf: "/lessons/AuD_HS26/week-13.pdf",
+    additionalLinks: [
+      {
+        url: "/lessons/AuD_HS26/Learning-Goals.pdf",
+        label: "Lernziele",
+      },
+      {
+        url: "/lessons/AuD_HS26/A-D-Laufzeiten.apkg",
+        label: "Runtime Anki",
+        download: true,
+      },
+    ],
   }
 ];
 

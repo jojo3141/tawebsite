@@ -105,17 +105,30 @@ export default function LessonPageContent({ week, forcedCourse }: LessonPageCont
         {/* PDF Viewer */}
         {lesson.pdf && (
         <motion.div variants={itemVariants} className="mt-0">
-            <div className="flex items-center mb-4">
+            <div className="flex flex-wrap items-center gap-2 mb-4">
                  {lesson.additionalPdf && (
                     <a
                       href={lesson.additionalPdf.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      download={lesson.additionalPdf.download || undefined}
                       className="px-4 py-2 bg-white text-slate-700 border border-slate-200 text-sm font-semibold rounded-lg shadow-sm hover:bg-slate-50 hover:border-purple-200 hover:text-purple-700 hover:shadow-md transition-all"
                     >
                       {lesson.additionalPdf.label}
                     </a>
                  )}
+                 {lesson.additionalLinks?.map((link) => (
+                    <a
+                      key={link.url}
+                      href={link.url}
+                      target={link.download ? undefined : "_blank"}
+                      rel={link.download ? undefined : "noopener noreferrer"}
+                      download={link.download || undefined}
+                      className="px-4 py-2 bg-white text-slate-700 border border-slate-200 text-sm font-semibold rounded-lg shadow-sm hover:bg-slate-50 hover:border-purple-200 hover:text-purple-700 hover:shadow-md transition-all"
+                    >
+                      {link.label}
+                    </a>
+                 ))}
                  <a
                   href={lesson.pdf}
                   target="_blank"
