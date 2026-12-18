@@ -108,8 +108,9 @@ export const lessonsAD: Lesson[] = [
 ];
 
 export const lessonsAW: Lesson[] = [
-  // Add new lessons for A&W here
-  {
+  // These are the old notes from the previous year
+  // They are commented out, but still serve the purpose of documentation
+  /*{
     week: 1,
     title: "A&D Recap",
     description: "Overview and recap of some A&D topics that are relevant for A&W",
@@ -219,6 +220,7 @@ export const lessonsAW: Lesson[] = [
       label: "A&W Lernziele",
     },
   }
+  */
 ];
 
 export const lessons: Record<Course, Lesson[]> = {
